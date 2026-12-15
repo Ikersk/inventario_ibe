@@ -1,11 +1,10 @@
 --- 
 name: sdd 
-description: Úsala siempre que trabajes con Spec-Driven Development en este proyecto 
-(docs/constitution.md o cualquier archivo dentro de specs/) - redactar, revisar o cambiar 
-specs, planes y tareas, o implementar y validar tareas de una spec. 
+description: Úsala siempre que trabajes con Spec-Driven Development en este proyecto (docs/constitution.md o cualquier archivo dentro de specs/) - redactar, revisar o cambiar specs, planes y tareas, o implementar y validar tareas de una spec. 
 --- 
 
 # Spec-Driven Development (SDD) 
+
 ## Flujo 
 Constitución → Spec → Clarificación → Plan → Tareas → Implementación → Validación →
 Cambio. 
@@ -17,6 +16,7 @@ por último en el código.
 - Cada spec vive en su carpeta: `specs/NNN-nombre/` con `spec.md`, `plan.md` y 
 `tasks.md`. 
 - Al terminar cada fase, actualiza `MEMORY.md`. 
+
 ## Plantilla de spec (spec.md) 
 ``` 
 # Spec NNN — <Nombre> 
@@ -35,6 +35,7 @@ Estado: borrador | aprobada | implementada
 - [NECESITA ACLARACIÓN] <duda> 
 ``` 
 La spec describe el QUÉ y el POR QUÉ. Nada de stack, arquitectura ni nombres de archivos. 
+
 ## Requisitos en EARS (en español) 
 - RF-x: CUANDO <evento>, EL SISTEMA <respuesta>. 
 - RF-x: SI <condición no deseada>, ENTONCES EL SISTEMA <respuesta>. 
@@ -42,10 +43,12 @@ La spec describe el QUÉ y el POR QUÉ. Nada de stack, arquitectura ni nombres d
 - RF-x: EL SISTEMA <comportamiento permanente>. 
 Cada RF debe ser verificable: nada de "rápido", "intenso" o "bonito" sin un criterio 
 medible. 
+
 ## Plan (plan.md) 
 Archivos y responsabilidades · Funciones puras (con "hoy" como parámetro) · Algoritmo en 
 pseudocódigo · Interfaz · Decisiones justificadas con su alternativa descartada · 
 Estrategia de tests con `uv run pytest`. Indica qué RF cubre cada parte. 
+
 ## Tareas (tasks.md) 
 ``` 
 - [ ] **Tn. <Descripción>.** RF-x, RF-y 
@@ -53,6 +56,7 @@ Estrategia de tests con `uv run pytest`. Indica qué RF cubre cada parte.
 ``` 
 Máximo 20-30 min por tarea, en orden de dependencia. Si salen más de 10, propón dividir 
 la spec. 
+
 ## Implementación 
 Una sola tarea cada vez: tests primero (en rojo), después el código, `uv run pytest` en 
 verde, marcar la tarea y parar.
