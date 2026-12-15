@@ -7,8 +7,9 @@ de datos y no importa `reflex`. Se ocupa de dos cosas distintas:
   representación textual que muestra Excel, sin redondear ni añadir decimales que
   la celda no muestra. Por eso `formato_general` existe: `str(500.0)` daría
   `"500.0"`, que no es lo que se ve en el libro.
-- **Normalización de espacios (RF-8).** Se recortan los blancos de los extremos
-  (incluidos los no separables) sin alterar el interior ni las mayúsculas.
+- **Limpieza tipográfica (RF-8).** Los textos se recortan, se colapsan los
+  espacios internos consecutivos y se quita una coma final suelta; no se alteran
+  las mayúsculas salvo donde la extracción aplica la regla de nombre/ubicación.
 """
 
 from __future__ import annotations
@@ -29,6 +30,9 @@ _SIN_COMILLAS = re.compile(r'"[^"]*"')
 _RELLENO = re.compile(r"_.")
 _ESCAPE = re.compile(r"\\.")
 _PATRON_NUMERICO = re.compile(r"[0#?,.]+")
+_PATRON_NUMERO_SIMPLE = re.compile(
+    r"(?P<numero>[0-9]+(?:[.,][0-9]+)?(?:[eE][+-]?[0-9]+)?)"
+)
 
 
 def texto_normalizado(texto: str | None) -> str | None:
@@ -53,8 +57,42 @@ def normalizar_espacios(texto: str | None) -> str | None:
     """
     if texto is None:
         return None
-    normalizado = " ".join(texto.split())
+    normalizado = " ".join(texto.replace("\xa0", " ").split())
+    if normalizado.endswith(","):
+        normalizado = normalizado[:-1].rstrip()
     return normalizado or None
+
+
+def parsear_numero_simple(
+    texto: str | None, unidades: tuple[str, ...]
+) -> tuple[float, str] | None:
+    """Separa una mantisa decimal simple de una unidad permitida (RF-7/RF-21).
+
+    La mantisa usa dígitos ASCII, no admite signo inicial ni separadores de miles,
+    y permite un exponente entero con signo opcional. Si se incluye una coma decimal
+    se convierte a punto únicamente para la conversión a `float`; no se normalizan
+    unidades ni se realizan conversiones entre ellas. La unidad vacía puede incluirse
+    en `unidades` para que la capa que conoce la columna de origen aplique su unidad
+    implícita.
+    """
+    normalizado = normalizar_espacios(texto)
+    if normalizado is None:
+        return None
+
+    coincidencia = _PATRON_NUMERO_SIMPLE.match(normalizado)
+    if coincidencia is None:
+        return None
+
+    mantisa = coincidencia.group("numero")
+    unidad = normalizado[coincidencia.end() :].strip()
+    if unidad not in unidades:
+        return None
+
+    try:
+        numero = float(mantisa.replace(",", "."))
+    except ValueError:
+        return None
+    return numero, unidad
 
 
 def clave_texto(texto: str | None) -> str | None:
@@ -132,24 +170,27 @@ def texto_mostrado(valor: object, formato: str) -> str | None:
     """Texto que muestra Excel para una celda, sin inventar dígitos (RF-7).
 
     - `None` y las cadenas sin contenido devuelven `None` (valor ausente, RF-3).
-    - Las cadenas se recortan con `texto_normalizado` (RF-8), sin colapsar el interior.
+    - Las cadenas y otros textos se limpian según RF-8: reemplazo de espacios no
+      separables, recorte, colapso de espacios internos y retirada de coma final.
     - Los números reales parten de `formato_general`. Si el formato de la celda fija
       `d` decimales y la representación general tiene menos, se rellenan con ceros
       (`500.0` con `"0.00"` → `"500.00"`); si tiene más, se devuelve la
       representación general **sin redondear** (`0.985` con `"0.00"` → `"0.985"`).
+    - Las cadenas y otros textos se limpian según RF-8; números y fechas conservan
+      su representación mostrada.
     - Los booleanos se escriben en español (`"VERDADERO"`/`"FALSO"`), coherente con
       el idioma del proyecto y con el libro, que no usa casillas.
     - Las fechas se devuelven en ISO (`"2026-12-14"` o `"2026-12-14 10:30:00"` si
       llevan hora). El libro no las usa hoy, pero así no se lanza una excepción si
       aparecieran en una celda.
-    - Cualquier otro tipo se convierte con `str` y se recorta; nunca se lanza error.
+    - Cualquier otro tipo se convierte con `str` y se limpia según RF-8; nunca se lanza error.
     """
     if valor is None:
         return None
     if isinstance(valor, bool):
         return "VERDADERO" if valor else "FALSO"
     if isinstance(valor, str):
-        return texto_normalizado(valor)
+        return normalizar_espacios(valor)
     if isinstance(valor, int):
         return _aplicar_formato_numerico(str(valor), formato)
     if isinstance(valor, float):
@@ -161,7 +202,7 @@ def texto_mostrado(valor: object, formato: str) -> str | None:
     if isinstance(valor, date):
         return valor.isoformat()
 
-    return str(valor).strip() or None
+    return normalizar_espacios(str(valor))
 
 
 def _texto_de_float(valor: float, formato: str) -> str:

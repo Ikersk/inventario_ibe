@@ -19,10 +19,23 @@ REACTIVOS_ANTERIORES = [
     {
         "zona": "Estantes",
         "ubicacion": "Estante A",
+        "categoria": "Reactivos",
         "nombre": "Ácido bórico",
         "marca": "Sigma",
-        "volumen": "1L=1,08kg",
-        "nfpa_salud": "2 o 3",
+        "formula": "H3BO3",
+        "etiqueta": "Puro",
+        "estado_fisico": "Sólido",
+        "cantidad": 1.0,
+        "unidad": "L",
+        "concentracion_valor": 2.5,
+        "concentracion_unidad": "mM",
+        "recipiente": None,
+        "observaciones": "nota previa; Masa secundaria: 2 g",
+        "nro_envases": 2,
+        "nfpa_salud": 3,
+        "nfpa_inflamabilidad": 1,
+        "nfpa_reactividad": 0,
+        "nfpa_especifico": "Corrosivo",
         "_fila": 8,
     }
 ]
@@ -40,19 +53,45 @@ REACTIVOS_NUEVOS = [
     {
         "zona": "Nevera",
         "ubicacion": "Nevera 2",
+        "categoria": "Ácidos",
         "nombre": "Reactivo nuevo",
         "marca": "Marca X",
-        "volumen": "20 ml",
-        "nfpa_salud": "1",
+        "formula": "HCl",
+        "etiqueta": "2018",
+        "estado_fisico": "Líquido",
+        "cantidad": 20.0,
+        "unidad": "ml",
+        "concentracion_valor": None,
+        "concentracion_unidad": None,
+        "recipiente": "Frasco",
+        "observaciones": "uso general",
+        "nro_envases": 12,
+        "nfpa_salud": 1,
+        "nfpa_inflamabilidad": 0,
+        "nfpa_reactividad": 2,
+        "nfpa_especifico": None,
         "_fila": 21,
     },
     {
         "zona": "Mesón 3 central",
         "ubicacion": "Mesón 3 central",
+        "categoria": "Muestras",
         "nombre": "Muestra nueva",
         "marca": None,
-        "volumen": None,
+        "formula": None,
+        "etiqueta": None,
+        "estado_fisico": "Otros",
+        "cantidad": None,
+        "unidad": None,
+        "concentracion_valor": None,
+        "concentracion_unidad": None,
+        "recipiente": None,
+        "observaciones": None,
+        "nro_envases": None,
         "nfpa_salud": None,
+        "nfpa_inflamabilidad": None,
+        "nfpa_reactividad": None,
+        "nfpa_especifico": None,
         "_fila": 22,
     },
 ]
@@ -215,6 +254,18 @@ def test_datos_persisten_al_cerrar_y_reabrir_el_motor(bd) -> None:
     motor_reabierto = crear_motor(ruta)
     try:
         assert _valores(motor_reabierto) == esperado
+        with fabrica_sesiones(motor_reabierto)() as sesion:
+            reactivo = sesion.scalar(select(Reactivo))
+            assert reactivo is not None
+            assert {
+                campo: getattr(reactivo, campo)
+                for campo in Reactivo.__table__.columns.keys()
+                if campo != "id"
+            } == {
+                campo: valor
+                for campo, valor in REACTIVOS_ANTERIORES[0].items()
+                if campo != "_fila"
+            }
     finally:
         motor_reabierto.dispose()
 

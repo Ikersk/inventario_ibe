@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
 
@@ -144,3 +145,145 @@ def test_cli_cambio_de_hash_aborta_antes_de_reemplazar(tmp_path: Path, monkeypat
     assert llamadas_reemplazo == []
     assert "cambió" in salida.lower() or "diferente" in salida.lower()
     assert "hash-antes" in salida and "hash-despues" in salida
+
+
+def test_cli_informa_fallo_al_inicializar_la_bd_en_espanol(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    from scripts import seed_excel
+
+    ruta = _escribir_libro_sintetico(tmp_path / "libro.xlsx")
+
+    def fallar_init_db(_ruta: Path) -> None:
+        raise RuntimeError("raw db error")
+
+    monkeypatch.setattr(seed_excel, "init_db", fallar_init_db)
+
+    codigo = seed_excel.main(["--ruta", str(ruta), "--bd", str(tmp_path / "inventario.db")])
+    informe = capsys.readouterr().out
+
+    assert codigo != 0
+    assert "CARGA ABORTADA" in informe
+    assert "base de datos" in informe.lower()
+    assert "raw db error" not in informe
+    assert "CARGA CORRECTA" not in informe
+    assert "El inventario anterior no se ha modificado" in informe
+
+
+def test_cli_informa_fallo_de_persistencia_sin_anunciar_exito(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    from inventario_ibe.db import engine, fabrica_sesiones, init_db
+    from inventario_ibe.models import Reactivo
+    from inventario_ibe.persistencia import reemplazar_inventario as persistir
+    from scripts import seed_excel
+
+    ruta = _escribir_libro_sintetico(tmp_path / "libro.xlsx")
+    bd = tmp_path / "inventario.db"
+    init_db(bd)
+    motor = engine(bd)
+    persistir([{"zona": "Estantes", "nombre": "Reactivo anterior"}], [], motor=motor)
+
+    def fallar_persistencia(*_args, **_kwargs) -> None:
+        raise RuntimeError("raw db error")
+
+    monkeypatch.setattr(seed_excel, "reemplazar_inventario", fallar_persistencia)
+
+    codigo = seed_excel.main(["--ruta", str(ruta), "--bd", str(bd)])
+    informe = capsys.readouterr().out
+
+    assert codigo != 0
+    assert "CARGA ABORTADA" in informe
+    assert "inventario" in informe.lower()
+    assert "raw db error" not in informe
+    assert "CARGA CORRECTA" not in informe
+    assert "El inventario anterior no se ha modificado" in informe
+    with fabrica_sesiones(motor)() as sesion:
+        assert [reactivo.nombre for reactivo in sesion.query(Reactivo)] == ["Reactivo anterior"]
+
+
+def test_cli_informa_si_no_puede_leer_conteos_tras_la_sustitucion_atomica(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    from inventario_ibe.db import engine, fabrica_sesiones
+    from inventario_ibe.models import Reactivo
+    from inventario_ibe.persistencia import contar_inventario as contar_real
+    from scripts import seed_excel
+
+    ruta = _escribir_libro_sintetico(tmp_path / "libro.xlsx")
+    bd = tmp_path / "inventario.db"
+    llamadas_conteo = 0
+
+    def contar_con_fallo_en_lectura_final(_sesion):
+        nonlocal llamadas_conteo
+        llamadas_conteo += 1
+        if llamadas_conteo == 1:
+            return {"Estantes": 0, "Nevera": 0, "Mesón 3 central": 0, "Biblioteca": 0}
+        raise RuntimeError("raw db error")
+
+    monkeypatch.setattr(seed_excel, "contar_inventario", contar_con_fallo_en_lectura_final)
+
+    codigo = seed_excel.main(["--ruta", str(ruta), "--bd", str(bd)])
+    informe = capsys.readouterr().out
+
+    assert codigo != 0
+    assert "CARGA ABORTADA" in informe
+    assert "conteos" in informe.lower()
+    assert "sustitución atómica se completó" in informe.lower()
+    assert "raw db error" not in informe
+    assert "CARGA CORRECTA" not in informe
+    assert "El inventario anterior no se ha modificado" not in informe
+    with fabrica_sesiones(engine(bd))() as sesion:
+        assert contar_real(sesion) == {
+            "Estantes": 1,
+            "Nevera": 0,
+            "Mesón 3 central": 0,
+            "Biblioteca": 1,
+        }
+        assert [reactivo.nombre for reactivo in sesion.query(Reactivo)] == [
+            "Reactivo de prueba"
+        ]
+
+
+def test_cli_xml_malformado_aborta_sin_traza_ni_modificar_inventario(
+    tmp_path: Path,
+) -> None:
+    from inventario_ibe.db import engine, fabrica_sesiones, init_db
+    from inventario_ibe.models import MaterialBibliografico, Reactivo
+    from inventario_ibe.persistencia import reemplazar_inventario
+
+    ruta_valida = _escribir_libro_sintetico(tmp_path / "libro.xlsx")
+    ruta_malformada = tmp_path / "xml_malformado.xlsx"
+    with ZipFile(ruta_valida) as origen:
+        entradas = {nombre: origen.read(nombre) for nombre in origen.namelist()}
+    entradas["xl/worksheets/sheet1.xml"] = b"<worksheet><sheetData><row><c>"
+    with ZipFile(ruta_malformada, "w", ZIP_DEFLATED) as destino:
+        for nombre, contenido in entradas.items():
+            destino.writestr(nombre, contenido)
+
+    bd = tmp_path / "inventario.db"
+    init_db(bd)
+    motor = engine(bd)
+    reemplazar_inventario(
+        [{"zona": "Estantes", "nombre": "Reactivo anterior"}],
+        [{"titulo": "Libro anterior"}],
+        motor=motor,
+    )
+
+    proceso = _ejecutar("--ruta", str(ruta_malformada), "--bd", str(bd))
+
+    assert proceso.returncode == 1
+    assert "CARGA ABORTADA" in proceso.stdout
+    assert "XML" in proceso.stdout
+    assert "malformado" in proceso.stdout.lower()
+    assert "línea" in proceso.stdout.lower()
+    assert "Traceback" not in proceso.stdout + proceso.stderr
+    assert "ParseError" not in proceso.stdout + proceso.stderr
+    assert "El inventario anterior no se ha modificado" in proceso.stdout
+    with fabrica_sesiones(motor)() as sesion:
+        assert [reactivo.nombre for reactivo in sesion.query(Reactivo)] == [
+            "Reactivo anterior"
+        ]
+        assert [material.titulo for material in sesion.query(MaterialBibliografico)] == [
+            "Libro anterior"
+        ]

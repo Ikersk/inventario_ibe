@@ -36,12 +36,39 @@ RF_A_PRUEBAS = {
         "test_cli_carga_libro_sintetico_y_no_modifica_el_original",
     ),
     "RF-20": ("test_unir_cabeceras_dos_filas",),
+    "RF-21": (
+        "test_parsear_concentracion_unidades_y_aliases",
+        "test_parsear_concentracion_rechaza_valores_no_simples",
+        "test_integracion_excel_real_persiste_conteos_literalidad_y_reproducibilidad",
+    ),
+    "RF-22": (
+        "test_extraer_nfpa_candidatos_y_residuo_unico",
+        "test_extraer_sustancias_guarda_niveles_nfpa_y_orden_de_descripciones",
+        "test_integracion_excel_real_persiste_conteos_literalidad_y_reproducibilidad",
+    ),
+    "RF-23": (
+        "test_estado_fisico_canonico_y_conservacion_del_origen",
+        "test_integracion_excel_real_persiste_conteos_literalidad_y_reproducibilidad",
+    ),
+    "RF-24": (
+        "test_categorias_explicitas_y_categorias_abiertas_normalizadas",
+        "test_integracion_excel_real_persiste_conteos_literalidad_y_reproducibilidad",
+    ),
+    "RF-25": (
+        "test_normaliza_marca_y_extrae_marca_de_etiqueta",
+        "test_integracion_excel_real_persiste_conteos_literalidad_y_reproducibilidad",
+    ),
+    "RF-26": (
+        "test_normaliza_recipiente_y_conserva_solo_los_detalles_aprobados",
+        "test_detalles_recipiente_se_añaden_al_final_de_observaciones",
+        "test_integracion_excel_real_persiste_conteos_literalidad_y_reproducibilidad",
+    ),
 }
 
-RF_ESPERADOS = {f"RF-{numero}" for numero in range(1, 21)}
+RF_ESPERADOS = {f"RF-{numero}" for numero in range(1, 27)}
 
 
-def test_rf_1_a_rf_20_tienen_al_menos_una_prueba_pytest_existente():
+def test_rf_1_a_rf_26_tienen_al_menos_una_prueba_pytest_existente():
     """Exige claves completas en la matriz y nodeids que pytest pueda recopilar."""
     raiz_proyecto = Path(__file__).resolve().parents[1]
     recopilacion = subprocess.run(

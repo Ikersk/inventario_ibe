@@ -22,6 +22,8 @@ from inventario_ibe.persistencia import (
 RAIZ_PROYECTO = Path(__file__).resolve().parents[1]
 RUTA_LIBRO_REAL = RAIZ_PROYECTO / "data" / "inventario lab biofisica ibe.xlsx"
 
+# Contrato final completo del modelo: la comparación procesado/persistido no puede
+# omitir los campos estructurados introducidos en T4–T8.
 CAMPOS_REACTIVO = (
     "zona",
     "ubicacion",
@@ -31,11 +33,12 @@ CAMPOS_REACTIVO = (
     "formula",
     "etiqueta",
     "estado_fisico",
-    "concentracion",
+    "cantidad",
+    "unidad",
+    "concentracion_valor",
+    "concentracion_unidad",
     "recipiente",
     "observaciones",
-    "volumen",
-    "masa",
     "nro_envases",
     "nfpa_salud",
     "nfpa_inflamabilidad",
@@ -50,31 +53,8 @@ CAMPOS_BIBLIOGRAFIA = (
     "estado_prestamo",
 )
 
-# Ejemplos elegidos de celdas que existen en el libro real. Las cantidades incluyen
-# expresiones mixtas y los NFPA incluyen tanto texto libre como valores compuestos.
-CANTIDADES_REALES = (
-    ("Mesón 3 central", "Anhídrido acético  ( Acetanhidrido)", "volumen", "0.5L"),
-    ("Mesón 3 central", "Anhídrido acético  ( Acetanhidrido)", "masa", "1L=1,08kg"),
-    ("Mesón 3 central", "Fenol", "volumen", "1 C/U"),
-    ("Mesón 3 central", "Fenol", "masa", "1L=1,065kg"),
-    ("Mesón 3 central", "Tolueno", "masa", "1L=0.867kg"),
-)
-VALORES_NFPA_REALES = (
-    ("Mesón 3 central", "Fenol", "nfpa_salud", "3 Corrosivo"),
-    ("Mesón 3 central", "Tolueno", "nfpa_salud", "2 Nocivo"),
-    (
-        "Mesón 3 central",
-        "Anhídrido acético  ( Acetanhidrido)",
-        "nfpa_inflamabilidad",
-        "Peligro de efectos acumulativos",
-    ),
-    ("Mesón 3 central", "Tolueno", "nfpa_especifico", "Inflamable/Nocivo"),
-    ("Mesón 3 central", "Alcohol anhidro", "nfpa_especifico", "Inflamable / tóxico"),
-)
-
-
 def test_integracion_excel_real_persiste_conteos_literalidad_y_reproducibilidad(tmp_path):
-    """Lee, procesa y carga el libro real en SQLite temporal, sin escribir el XLSX."""
+    """Comprueba la fidelidad completa de la carga real en SQLite temporal."""
     ruta_bd = tmp_path / "inventario-integracion.db"
     hash_antes = hash_archivo(RUTA_LIBRO_REAL)
     pico_inicial_mb = _pico_rss_mb()
@@ -89,6 +69,72 @@ def test_integracion_excel_real_persiste_conteos_literalidad_y_reproducibilidad(
         "Mesón 3 central": 32,
         "Biblioteca": 79,
     }
+    assert len(resultado.reactivos) == 493
+    assert len(resultado.bibliografia) == 79
+    assert set(CAMPOS_REACTIVO) == set(Reactivo.__table__.columns.keys()) - {"id"}
+    assert set(CAMPOS_BIBLIOGRAFIA) == (
+        set(MaterialBibliografico.__table__.columns.keys()) - {"id"}
+    )
+
+    for registro in resultado.reactivos:
+        assert registro["estado_fisico"] in {None, "Sólido", "Líquido", "Otros"}
+        assert (registro["cantidad"] is None) == (registro["unidad"] is None)
+        if registro["cantidad"] is not None:
+            assert type(registro["cantidad"]) is float
+            assert registro["unidad"] in {"ml", "L", "µL", "g", "kg", "mg"}
+        assert (
+            registro["concentracion_valor"] is None
+            and registro["concentracion_unidad"] in {None, "Puro"}
+        ) or (
+            type(registro["concentracion_valor"]) is float
+            and registro["concentracion_unidad"]
+            in {"%", "M", "mM", "µM", "N", "mg/mL", "X"}
+        )
+        assert registro["nro_envases"] is None or type(registro["nro_envases"]) is int
+        for campo_nfpa in ("nfpa_salud", "nfpa_inflamabilidad", "nfpa_reactividad"):
+            nivel = registro[campo_nfpa]
+            assert nivel is None or (type(nivel) is int and 0 <= nivel <= 4)
+        assert registro["recipiente"] is None or registro["zona"] == "Nevera"
+        if registro["zona"] == "Mesón 3 central":
+            assert registro["ubicacion"] == "Mesón 3 central"
+
+    fenol = next(
+        registro
+        for registro in resultado.reactivos
+        if registro["zona"] == "Mesón 3 central" and registro["nombre"] == "Fenol"
+    )
+    assert (fenol["marca"], fenol["etiqueta"]) == ("Riedel-de-Haën", "M10")
+    assert (fenol["nfpa_salud"], fenol["nfpa_inflamabilidad"], fenol["nfpa_reactividad"]) == (3, 2, 0)
+    assert fenol["nfpa_especifico"] == "Tóxico"
+    assert fenol["observaciones"] == (
+        "Volumen: 1 C/U; Masa: 1L=1,065kg; Concentración: 0.9; NFPA salud: Corrosivo"
+    )
+
+    anhidrido = next(
+        registro
+        for registro in resultado.reactivos
+        if registro["zona"] == "Mesón 3 central"
+        and registro["nombre"] == "Anhídrido acético ( Acetanhidrido)"
+    )
+    assert (anhidrido["cantidad"], anhidrido["unidad"]) == (0.5, "L")
+    assert anhidrido["observaciones"] == "Masa: 1L=1,08kg"
+
+    puro = next(
+        registro
+        for registro in resultado.reactivos
+        if registro["zona"] == "Mesón 3 central" and registro["nombre"] == "Glicerol"
+    )
+    assert puro["concentracion_valor"] is None
+    assert puro["concentracion_unidad"] == "Puro"
+    assert any(registro["categoria"] == "Biología celular" for registro in resultado.bibliografia)
+
+    recipiente_con_detalle = next(
+        registro
+        for registro in resultado.reactivos
+        if registro["zona"] == "Nevera" and registro["nombre"] == "Cepas de E. coli"
+    )
+    assert recipiente_con_detalle["recipiente"] == "Frasco"
+    assert recipiente_con_detalle["observaciones"] == "de compota de vidrio"
 
     init_db(ruta_bd)
     motor = engine(ruta_bd)
@@ -108,22 +154,47 @@ def test_integracion_excel_real_persiste_conteos_literalidad_y_reproducibilidad(
     )
     assert all(libro.estado_prestamo == "disponible" for libro in biblioteca_guardada)
 
-    registros_procesados = {
-        (registro["zona"], registro["nombre"], campo): registro[campo]
-        for registro in resultado.reactivos
-        for campo in ("volumen", "masa", "nro_envases", "nfpa_salud", "nfpa_inflamabilidad", "nfpa_reactividad", "nfpa_especifico")
-    }
-    registros_persistidos = {
-        (reactivo.zona, reactivo.nombre, campo): getattr(reactivo, campo)
-        for reactivo in reactivos_guardados
-        for campo in ("volumen", "masa", "nro_envases", "nfpa_salud", "nfpa_inflamabilidad", "nfpa_reactividad", "nfpa_especifico")
-    }
-    for zona, nombre, campo, esperado in CANTIDADES_REALES + VALORES_NFPA_REALES:
-        clave = (zona, nombre, campo)
-        assert registros_procesados[clave] == esperado
-        assert registros_persistidos[clave] == esperado
+    registros_procesados = sorted(
+        (tuple(registro[campo] for campo in CAMPOS_REACTIVO) for registro in resultado.reactivos),
+        key=repr,
+    )
+    registros_persistidos = sorted(
+        (
+            (
+                reactivo.zona,
+                reactivo.ubicacion,
+                reactivo.categoria,
+                reactivo.nombre,
+                reactivo.marca,
+                reactivo.formula,
+                reactivo.etiqueta,
+                reactivo.estado_fisico,
+                reactivo.cantidad,
+                reactivo.unidad,
+                reactivo.concentracion_valor,
+                reactivo.concentracion_unidad,
+                reactivo.recipiente,
+                reactivo.observaciones,
+                reactivo.nro_envases,
+                reactivo.nfpa_salud,
+                reactivo.nfpa_inflamabilidad,
+                reactivo.nfpa_reactividad,
+                reactivo.nfpa_especifico,
+            )
+            for reactivo in reactivos_guardados
+        ),
+        key=repr,
+    )
+    assert registros_persistidos == registros_procesados
 
-    instantanea_primera_carga = _instantanea(reactivos_guardados, biblioteca_guardada)
+    # La reapertura confirma que el contenido quedó escrito en la BD temporal.
+    motor.dispose()
+    motor = engine(ruta_bd)
+    with fabrica_sesiones(motor)() as sesion:
+        reactivos_reabiertos = sesion.scalars(select(Reactivo)).all()
+        biblioteca_reabierta = sesion.scalars(select(MaterialBibliografico)).all()
+        assert contar_inventario(sesion) == resultado.conteos
+    instantanea_primera_carga = _instantanea(reactivos_reabiertos, biblioteca_reabierta)
 
     # La segunda carga completa debe ser equivalente sin comparar ids internos.
     reemplazar_inventario(resultado.reactivos, resultado.bibliografia, motor=motor)
@@ -143,15 +214,44 @@ def test_integracion_excel_real_persiste_conteos_literalidad_y_reproducibilidad(
 
 
 def _instantanea(reactivos, bibliografia):
-    """Valores persistidos, ordenados y sin ids para comparar ejecuciones."""
+    """Valores finales persistidos, ordenados y sin ids ni acceso dinámico a campos."""
     return (
         sorted(
-            (tuple(getattr(reactivo, campo) for campo in CAMPOS_REACTIVO) for reactivo in reactivos),
+            (
+                (
+                    reactivo.zona,
+                    reactivo.ubicacion,
+                    reactivo.categoria,
+                    reactivo.nombre,
+                    reactivo.marca,
+                    reactivo.formula,
+                    reactivo.etiqueta,
+                    reactivo.estado_fisico,
+                    reactivo.cantidad,
+                    reactivo.unidad,
+                    reactivo.concentracion_valor,
+                    reactivo.concentracion_unidad,
+                    reactivo.recipiente,
+                    reactivo.observaciones,
+                    reactivo.nro_envases,
+                    reactivo.nfpa_salud,
+                    reactivo.nfpa_inflamabilidad,
+                    reactivo.nfpa_reactividad,
+                    reactivo.nfpa_especifico,
+                )
+                for reactivo in reactivos
+            ),
             key=repr,
         ),
         sorted(
             (
-                tuple(getattr(libro, campo) for campo in CAMPOS_BIBLIOGRAFIA)
+                (
+                    libro.titulo,
+                    libro.autor,
+                    libro.categoria,
+                    libro.codigo,
+                    libro.estado_prestamo,
+                )
                 for libro in bibliografia
             ),
             key=repr,

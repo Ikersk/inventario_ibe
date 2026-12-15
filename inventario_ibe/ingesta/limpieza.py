@@ -6,9 +6,9 @@ Cubre sustancias (RF-3, RF-4, RF-6, RF-17), bibliografía (RF-5, RF-9), duplicad
 Este módulo es puro: recibe filas de `Celda` y devuelve diccionarios y avisos. No
 lee ficheros, no toca la base de datos y no importa `models` ni `reflex`.
 
-La conversión de cada celda a texto la hace `texto_mostrado` (RF-7, RF-8): aquí no
-se convierte ningún valor numérico ni se redondea nada. Los campos que la hoja no
-provee quedan como `None`, nunca como cadena vacía.
+La conversión de cada celda a texto la hace `texto_mostrado` (RF-7, RF-8). Los
+valores numéricos simples se estructuran sin convertir unidades ni redondear; los
+campos ausentes quedan como `None`, nunca como cadena vacía.
 
 Cada registro extraído lleva además la clave interna `_fila` con su número de fila
 real del libro (1-based). No es una columna de la base de datos: sirve para citar
@@ -18,6 +18,8 @@ insertar** (`CAMPOS_REACTIVO` y `CAMPOS_BIBLIOGRAFIA` son el contrato de columna
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Iterable, Mapping, Sequence
 
@@ -33,7 +35,12 @@ from inventario_ibe.ingesta.excel import (
     resolver_hojas,
     unir_cabeceras,
 )
-from inventario_ibe.ingesta.texto import clave_texto, texto_mostrado, texto_normalizado
+from inventario_ibe.ingesta.texto import (
+    clave_texto,
+    normalizar_espacios,
+    parsear_numero_simple,
+    texto_mostrado,
+)
 
 #: Zona de la hoja del Mesón 3 central (sin espacios finales).
 ZONA_MESON = "Mesón 3 central"
@@ -65,11 +72,12 @@ CAMPOS_REACTIVO = (
     "formula",
     "etiqueta",
     "estado_fisico",
-    "concentracion",
+    "cantidad",
+    "unidad",
+    "concentracion_valor",
+    "concentracion_unidad",
     "recipiente",
     "observaciones",
-    "volumen",
-    "masa",
     "nro_envases",
     "nfpa_salud",
     "nfpa_inflamabilidad",
@@ -82,13 +90,198 @@ CAMPOS_REACTIVO = (
 _CAMPOS_DE_HOJA = tuple(
     campo
     for campo in CAMPOS_REACTIVO
-    if campo not in ("zona", "ubicacion")
+    if campo
+    not in (
+        "zona",
+        "ubicacion",
+        "cantidad",
+        "unidad",
+        "concentracion_valor",
+        "concentracion_unidad",
+        "nro_envases",
+        "observaciones",
+    )
 )
 
 #: Campos de un registro bibliográfico, en el orden del modelo
 #: (`models.MaterialBibliografico`). La columna de préstamos del libro no aparece
 #: aquí: su contenido se ignora por completo (RF-5).
 CAMPOS_BIBLIOGRAFIA = ("titulo", "autor", "categoria", "codigo", "estado_prestamo")
+
+_UNIDADES_CANTIDAD = ("ml", "L", "µL", "g", "kg", "mg")
+_UNIDADES_CONCENTRACION = ("%", "M", "mM", "µM", "μM", "uM", "N", "mg/mL", "X")
+
+
+def parsear_cantidad(texto: str | None, unidad_origen: str) -> tuple[float, str] | None:
+    """Interpreta una cantidad y, si falta, usa la unidad de su columna (RF-7)."""
+    if unidad_origen not in ("ml", "g"):
+        raise ValueError("La unidad de origen debe ser «ml» o «g».")
+    parseado = parsear_numero_simple(texto, (*_UNIDADES_CANTIDAD, ""))
+    if parseado is None:
+        return None
+    valor, unidad = parseado
+    return valor, unidad or unidad_origen
+
+
+def parsear_concentracion(texto: str | None) -> tuple[float | None, str] | None:
+    """Interpreta concentración numérica o la unidad excepcional «Puro» (RF-21)."""
+    normalizado = normalizar_espacios(texto)
+    if normalizado is None:
+        return None
+    if normalizado.casefold() == "puro":
+        return None, "Puro"
+
+    parseado = parsear_numero_simple(normalizado, _UNIDADES_CONCENTRACION)
+    if parseado is None:
+        return None
+    valor, unidad = parseado
+    if unidad in ("μM", "uM"):
+        unidad = "µM"
+    return valor, unidad
+
+
+def parsear_envases(texto: str | None) -> int | None:
+    """Acepta únicamente una secuencia no vacía de dígitos ASCII (RF-7)."""
+    normalizado = normalizar_espacios(texto)
+    if normalizado is None or re.fullmatch(r"[0-9]+", normalizado) is None:
+        return None
+    return int(normalizado)
+
+
+def normalizar_estado_fisico(texto: str | None) -> tuple[str | None, str | None]:
+    """Devuelve el estado canónico y el texto que RF-23 remite a observaciones."""
+    origen = normalizar_espacios(texto)
+    if origen is None:
+        return None, None
+
+    clave = origen.casefold()
+    if clave == "sólido":
+        return "Sólido", None
+    if clave == "líquido":
+        return "Líquido", None
+    if clave == "otros":
+        return "Otros", None
+
+    return "Otros", origen
+
+
+_MARCAS_CANONICAS = {
+    "sigma": "Sigma",
+    "j.t.baker": "J.T. Baker",
+    "riedel de haën": "Riedel-de-Haën",
+    "riedel-de-haën": "Riedel-de-Haën",
+}
+
+
+def _normalizar_marca(texto: str | None) -> str | None:
+    """Aplica equivalencias aprobadas y conserva abiertas las marcas nuevas."""
+    normalizado = normalizar_espacios(texto)
+    if normalizado is None:
+        return None
+    return _MARCAS_CANONICAS.get(normalizado.casefold(), normalizado)
+
+
+def normalizar_marca_etiqueta(
+    marca: str | None, etiqueta: str | None
+) -> tuple[str | None, str | None]:
+    """Normaliza marcas y extrae el prefijo `Marca:` de una etiqueta (RF-25)."""
+    etiqueta_limpia = normalizar_espacios(etiqueta)
+    if etiqueta_limpia is None or re.match(r"^marca:", etiqueta_limpia, re.IGNORECASE) is None:
+        return _normalizar_marca(marca), etiqueta_limpia
+
+    contenido = etiqueta_limpia[len("Marca:") :]
+    marca_etiqueta, separador, resto = contenido.partition(",")
+    marca_extraida = _normalizar_marca(marca_etiqueta)
+    if marca_extraida is None:
+        # La marca existente no se toca cuando el prefijo no aporta una marca válida.
+        return marca, etiqueta_limpia
+
+    marca_previa = normalizar_espacios(marca)
+    if marca_previa is None:
+        etiqueta_resultante = normalizar_espacios(resto) if separador else None
+        return marca_extraida, etiqueta_resultante
+
+    marca_resultante = _normalizar_marca(marca_previa)
+    resto_limpio = normalizar_espacios(resto) if separador else None
+    etiqueta_resultante = (
+        f"{marca_extraida}, {resto_limpio}" if resto_limpio is not None else marca_extraida
+    )
+    return marca_resultante, etiqueta_resultante
+
+
+_RECIPIENTES_CANONICOS = {
+    "viales": ("Vial", None),
+    "tubo de ensayo": ("Tubo", None),
+    "toper de plástico": ("Recipiente plástico", None),
+    "recipiente de plástico blanco/cuadrado": ("Recipiente plástico", "blanco/cuadrado"),
+    "botella grande": ("Botella", "grande"),
+    "botella de plástico": ("Botella", "de plástico"),
+    "frasco de compota de vidrio": ("Frasco", "de compota de vidrio"),
+}
+
+
+def normalizar_recipiente(texto: str | None) -> tuple[str | None, str | None]:
+    """Canoniza recipientes enumerados y devuelve su detalle conservable (RF-26)."""
+    normalizado = normalizar_espacios(texto)
+    if normalizado is None:
+        return None, None
+    return _RECIPIENTES_CANONICOS.get(normalizado.casefold(), (normalizado, None))
+
+
+_NFPA_RANGO = re.compile(r"(?<![0-9])([0-4])\s*(?:o|a|[-/])\s*([0-4])(?![0-9])", re.IGNORECASE)
+_NFPA_NIVEL = re.compile(r"(?<![0-9])([0-4])(?![0-9])")
+_NFPA_RESIDUALES = ",; "
+
+
+def extraer_nfpa(texto: str | None) -> tuple[int | None, str | None]:
+    """Extrae el máximo nivel NFPA válido y conserva el resto como un texto único (RF-22)."""
+    normalizado = normalizar_espacios(texto)
+    if normalizado is None:
+        return None, None
+
+    candidatos: list[tuple[int, int, int]] = []
+    rangos = list(_NFPA_RANGO.finditer(normalizado))
+    for rango in rangos:
+        candidatos.append((rango.start(), rango.end(), max(int(rango[1]), int(rango[2]))))
+
+    for nivel in _NFPA_NIVEL.finditer(normalizado):
+        if any(nivel.start() < fin and nivel.end() > inicio for inicio, fin, _ in candidatos):
+            continue
+        candidatos.append((nivel.start(), nivel.end(), int(nivel[1])))
+
+    if not candidatos:
+        return None, normalizado
+
+    maximo = max(valor for _, _, valor in candidatos)
+    candidatos_maximos = [candidato for candidato in candidatos if candidato[2] == maximo]
+    representante = min(candidatos_maximos, key=lambda candidato: candidato[0])
+    candidatos_a_eliminar = [
+        representante,
+        *(candidato for candidato in candidatos_maximos if candidato != representante),
+    ]
+    intervalos: list[tuple[int, int]] = []
+    for inicio, fin, _ in candidatos_a_eliminar:
+        while inicio > 0 and normalizado[inicio - 1] in _NFPA_RESIDUALES:
+            inicio -= 1
+        while fin < len(normalizado) and normalizado[fin] in _NFPA_RESIDUALES:
+            fin += 1
+        intervalos.append((inicio, fin))
+
+    intervalos.sort()
+    fusionados: list[tuple[int, int]] = []
+    for inicio, fin in intervalos:
+        if fusionados and inicio <= fusionados[-1][1]:
+            fusionados[-1] = (fusionados[-1][0], max(fusionados[-1][1], fin))
+        else:
+            fusionados.append((inicio, fin))
+
+    partes: list[str] = []
+    anterior = 0
+    for inicio, fin in fusionados:
+        partes.append(normalizado[anterior:inicio])
+        anterior = fin
+    partes.append(normalizado[anterior:])
+    return maximo, normalizar_espacios("".join(partes))
 
 
 @dataclass(frozen=True)
@@ -118,6 +311,7 @@ class ResultadoCarga:
     hojas_ignoradas: list[str] = field(default_factory=list)
     hojas_vacias: list[str] = field(default_factory=list)
     descartadas: int = 0
+    inventario_modificado: bool = False
 
 
 def extraer_sustancias(
@@ -163,7 +357,7 @@ def extraer_sustancias(
 
         nombre = _texto(fila, columnas, "nombre")
         if nombre is None:
-            if _tiene_datos(fila, columnas.get("ubicacion")):
+            if _tiene_datos(fila, columnas, ("nombre", "ubicacion")):
                 avisos.append(
                     Aviso(
                         codigo=CODIGO_FILA_SIN_NOMBRE_CON_DATOS,
@@ -177,6 +371,94 @@ def extraer_sustancias(
         registro: dict = {"zona": zona, "ubicacion": ubicacion}
         for campo in _CAMPOS_DE_HOJA:
             registro[campo] = _texto(fila, columnas, campo)
+
+        estado_fisico, estado_origen = normalizar_estado_fisico(
+            registro["estado_fisico"]
+        )
+        volumen = _texto(fila, columnas, "volumen")
+        masa = _texto(fila, columnas, "masa")
+        parseo_volumen = parsear_cantidad(volumen, "ml")
+        parseo_masa = parsear_cantidad(masa, "g")
+        if parseo_volumen is not None and parseo_masa is not None:
+            if estado_fisico == "Sólido":
+                cantidad, unidad = parseo_masa
+                cantidad_secundaria = ("Volumen secundario:", volumen)
+            else:
+                cantidad, unidad = parseo_volumen
+                cantidad_secundaria = ("Masa secundaria:", masa)
+        elif parseo_volumen is not None:
+            cantidad, unidad = parseo_volumen
+            cantidad_secundaria = None
+        elif parseo_masa is not None:
+            cantidad, unidad = parseo_masa
+            cantidad_secundaria = None
+        else:
+            cantidad, unidad = None, None
+            cantidad_secundaria = None
+
+        concentracion = _texto(fila, columnas, "concentracion")
+        parseo_concentracion = parsear_concentracion(concentracion)
+        envases = _texto(fila, columnas, "nro_envases")
+        nro_envases = parsear_envases(envases)
+
+        marca, etiqueta = normalizar_marca_etiqueta(
+            registro["marca"], registro["etiqueta"]
+        )
+        recipiente, detalle_recipiente = normalizar_recipiente(registro["recipiente"])
+
+        nfpa_especifico = registro["nfpa_especifico"]
+        niveles_nfpa: dict[str, int | None] = {}
+        descripciones_nfpa: list[str | None] = []
+        for campo, etiqueta_nfpa in (
+            ("nfpa_salud", "NFPA salud:"),
+            ("nfpa_inflamabilidad", "NFPA inflamabilidad:"),
+            ("nfpa_reactividad", "NFPA reactividad:"),
+        ):
+            nivel, descripcion = extraer_nfpa(_texto(fila, columnas, campo))
+            niveles_nfpa[campo] = nivel
+            if descripcion is None:
+                continue
+            if nfpa_especifico is None:
+                nfpa_especifico = descripcion
+            else:
+                descripciones_nfpa.append(_fragmento(etiqueta_nfpa, descripcion))
+
+        registro.update(
+            {
+                "marca": marca,
+                "etiqueta": etiqueta,
+                "recipiente": recipiente,
+                "estado_fisico": estado_fisico,
+                "cantidad": cantidad,
+                "unidad": unidad,
+                "concentracion_valor": (
+                    parseo_concentracion[0] if parseo_concentracion is not None else None
+                ),
+                "concentracion_unidad": (
+                    parseo_concentracion[1] if parseo_concentracion is not None else None
+                ),
+                "nro_envases": nro_envases,
+                **niveles_nfpa,
+                "nfpa_especifico": nfpa_especifico,
+                "observaciones": _construir_observaciones(
+                    _texto(fila, columnas, "observaciones"),
+                    volumen_no_numerico=volumen if parseo_volumen is None else None,
+                    masa_no_numerica=masa if parseo_masa is None else None,
+                    concentracion_no_numerica=(
+                        concentracion
+                        if parseo_concentracion is None
+                        else None
+                    ),
+                    cantidad_secundaria=cantidad_secundaria,
+                    envases_no_numericos=envases if nro_envases is None else None,
+                    descripciones_nfpa=tuple(descripciones_nfpa),
+                    estado_origen=estado_origen,
+                    detalles_recipiente=(
+                        (detalle_recipiente,) if detalle_recipiente is not None else ()
+                    ),
+                ),
+            }
+        )
         registro["_fila"] = numero_fila
 
         if ubicacion is None:
@@ -219,14 +501,12 @@ def extraer_biblioteca(
     """
     registros: list[dict] = []
     avisos: list[Aviso] = []
-    indice_prestamos = columnas.get("prestamos")
-
     for desplazamiento, fila in enumerate(filas):
         numero_fila = primera_fila + desplazamiento
         titulo = _texto(fila, columnas, "titulo")
 
         if titulo is None:
-            if _tiene_datos(fila, indice_prestamos):
+            if _tiene_datos(fila, columnas, ("titulo", "prestamos")):
                 avisos.append(
                     Aviso(
                         codigo=CODIGO_TITULO_AUSENTE_CON_DATOS,
@@ -257,34 +537,38 @@ def extraer_biblioteca(
     return registros, avisos
 
 
-def canonizar_categorias(valores: Iterable[str | None]) -> dict[str, str]:
-    """Unifica las variantes de categoría que solo difieren en espacios o mayúsculas.
+def normalizar_categoria_biblioteca(texto: str | None) -> str | None:
+    """Aplica equivalencias aprobadas y conserva las categorías nuevas abiertas (RF-9)."""
+    normalizada = normalizar_espacios(texto)
+    if normalizada is None:
+        return None
 
-    Devuelve `clave_texto` → forma canónica (RF-9). Las variantes se agrupan con
-    `clave_texto`, que normaliza los espacios y no distingue mayúsculas pero **sí**
-    conserva las tildes: `"Fisiología"` y `"Fisiologia"` son categorías distintas.
-    De cada grupo gana la variante más frecuente; en caso de empate, la que aparece
-    primero. Los valores `None` o en blanco se ignoran.
-    """
-    conteos: dict[str, dict[str, int]] = {}
-    aparicion: dict[tuple[str, str], int] = {}
-
-    for posicion, valor in enumerate(valores):
-        variante = texto_normalizado(valor)
-        clave = clave_texto(variante)
-        if clave is None or variante is None:
-            continue
-        grupo = conteos.setdefault(clave, {})
-        grupo[variante] = grupo.get(variante, 0) + 1
-        aparicion.setdefault((clave, variante), posicion)
-
-    return {
-        clave: max(
-            variantes,
-            key=lambda variante: (variantes[variante], -aparicion[(clave, variante)]),
-        )
-        for clave, variantes in conteos.items()
+    clave = normalizada.casefold()
+    if _sin_tildes(clave) == "biologia celular":
+        return "Biología celular"
+    equivalencias = {
+        "revista cienfi": "Revista científica",
+        "fisicoquimica": "Fisicoquímica",
     }
+    return equivalencias.get(clave, normalizada.capitalize())
+
+
+def _sin_tildes(texto: str) -> str:
+    descompuesto = unicodedata.normalize("NFD", texto)
+    return "".join(
+        caracter for caracter in descompuesto if not unicodedata.combining(caracter)
+    )
+
+
+def canonizar_categorias(valores: Iterable[str | None]) -> dict[str, str]:
+    """Devuelve claves de texto → categorías canónicas o nuevas normalizadas (RF-9)."""
+    canonicas: dict[str, str] = {}
+    for valor in valores:
+        clave = clave_texto(valor)
+        categoria = normalizar_categoria_biblioteca(valor)
+        if clave is not None and categoria is not None:
+            canonicas[clave] = categoria
+    return canonicas
 
 
 def detectar_duplicados(registros: Iterable[dict]) -> list[Aviso]:
@@ -459,30 +743,78 @@ def procesar_libro(libro: LibroCrudo) -> ResultadoCarga:
     )
 
 
+def _construir_observaciones(
+    previa: str | None,
+    *,
+    volumen_no_numerico: str | None,
+    masa_no_numerica: str | None,
+    concentracion_no_numerica: str | None,
+    cantidad_secundaria: tuple[str, str] | None,
+    envases_no_numericos: str | None,
+    descripciones_nfpa: tuple[str | None, ...],
+    estado_origen: str | None,
+    detalles_recipiente: tuple[str, ...] = (),
+) -> str | None:
+    """Compone RF-7, origen físico (RF-23) y detalles de recipiente (RF-26)."""
+    fragmentos = [normalizar_espacios(previa)]
+    if volumen_no_numerico is not None:
+        fragmentos.append(_fragmento("Volumen:", volumen_no_numerico))
+    if masa_no_numerica is not None:
+        fragmentos.append(_fragmento("Masa:", masa_no_numerica))
+    if concentracion_no_numerica is not None:
+        fragmentos.append(_fragmento("Concentración:", concentracion_no_numerica))
+    if cantidad_secundaria is not None:
+        etiqueta, valor = cantidad_secundaria
+        fragmentos.append(_fragmento(etiqueta, valor))
+    if envases_no_numericos is not None:
+        fragmentos.append(_fragmento("Envases:", envases_no_numericos))
+    fragmentos.extend(descripciones_nfpa)
+    fragmentos.append(normalizar_espacios(estado_origen))
+    fragmentos.extend(normalizar_espacios(detalle) for detalle in detalles_recipiente)
+    presentes = [fragmento for fragmento in fragmentos if fragmento is not None]
+    return "; ".join(presentes) or None
+
+
+def _fragmento(etiqueta: str, texto: str | None) -> str | None:
+    """Añade una etiqueta a texto presente tras la limpieza tipográfica RF-8."""
+    normalizado = normalizar_espacios(texto)
+    return f"{etiqueta} {normalizado}" if normalizado is not None else None
+
+
 def _texto(fila: Sequence[Celda], columnas: Mapping[str, int], campo: str) -> str | None:
-    """Texto mostrado de un campo de la fila, o `None` si la hoja no lo provee."""
+    """Texto mostrado y normalizado de un campo, o `None` si no existe."""
     indice = columnas.get(campo)
     if indice is None or indice >= len(fila):
         return None
     celda = fila[indice]
-    return texto_mostrado(celda.valor, celda.formato)
+    texto = texto_mostrado(celda.valor, celda.formato)
+    if texto is None or campo not in ("nombre", "ubicacion"):
+        return texto
+    for indice_letra, caracter in enumerate(texto):
+        if caracter.isalpha():
+            return f"{texto[:indice_letra]}{caracter.upper()}{texto[indice_letra + 1:]}"
+    return texto
 
 
-def _tiene_datos(fila: Sequence[Celda], indice_ignorado: int | None = None) -> bool:
-    """Indica si la fila trae algún dato, ignorando la columna indicada.
+def _tiene_datos(
+    fila: Sequence[Celda],
+    columnas: Mapping[str, int],
+    campos_ignorados: tuple[str, ...],
+) -> bool:
+    """Indica si hay datos en columnas reconocidas distintas de los campos excluidos.
 
-    Se revisan todas las celdas de la fila, también las de columnas desconocidas:
-    así una fila sin nombre con datos en una columna no reconocida tampoco pasa en
-    silencio. En sustancias se ignora la ubicación, porque la spec contempla las
-    filas solo-ubicación como el mecanismo normal de la ubicación heredada (RF-6);
-    en Biblioteca se ignora la columna de préstamos, que no se lee (RF-5).
+    La ubicación se excluye en sustancias porque una fila que solo la fija sirve
+    para la herencia de RF-6; los préstamos se excluyen en Biblioteca por RF-5.
+    Las columnas desconocidas se ignoran según RF-20 y nunca generan avisos.
     """
-    for indice, celda in enumerate(fila):
-        if indice == indice_ignorado:
-            continue
-        if texto_mostrado(celda.valor, celda.formato) is not None:
-            return True
-    return False
+    indices_reconocidos = {
+        indice for campo, indice in columnas.items() if campo not in campos_ignorados
+    }
+    return any(
+        indice in indices_reconocidos
+        and texto_mostrado(celda.valor, celda.formato) is not None
+        for indice, celda in enumerate(fila)
+    )
 
 
 def _clave_de_duplicado(registro: dict) -> tuple:

@@ -4,11 +4,11 @@ Sistema web en red local para gestionar el inventario de reactivos, muestras y m
 
 ## Stack y estructura
 
-- **Stack:** Python 3.13+, Reflex (full-stack), SQLite (modo WAL), SQLAlchemy 2.0 / `rx.Model`, `uv`, Pandas + OpenPyXL.
+- **Stack:** Python 3.13+, Reflex (full-stack), SQLite (modo WAL), SQLAlchemy 2.0 declarativo (sin `rx.Model`), `uv`, Pandas y OpenPyXL. La lectura del inventario original usa OpenPyXL; no usar `pandas.read_excel(dtype=str)` porque pierde el formato numérico de Excel.
 - `rxconfig.py`: Configuración de Reflex y red local (`0.0.0.0`, puerto `3000`).
 - `inventario_ibe/db.py`: Motor SQLite con activación de `PRAGMA journal_mode=WAL` y gestión de sesiones.
 - `inventario_ibe/models.py`: Modelos principales (`Reactivo` y `MaterialBibliografico`).
-- `scripts/seed_excel.py`: Script idempotente para limpiar e importar el inventario desde `.xlsx`.
+- `scripts/seed_excel.py`: CLI idempotente que reemplaza totalmente las tablas del inventario de forma transaccional a partir del `.xlsx`; requiere autorización explícita antes de ejecutarse contra la BD con datos porque elimina y reconstruye ambos conjuntos de filas.
 - `data/inventario lab biofisica ibe.xlsx` es el archivo original en Excel del inventario; conservarlo sin modificar.
 
 ## Comandos
@@ -23,15 +23,17 @@ Sistema web en red local para gestionar el inventario de reactivos, muestras y m
 
 - Código, variables, funciones y columnas de BD en `snake_case`; clases y componentes Reflex en `PascalCase`.
 - Todo el texto de interfaz, comentarios y mensajes de error en **español**.
-- Patrón de referencia: seguir el esquema tipado de `inventario_ibe/models.py` (`str | None` para campos opcionales).
+- Tipos de campos según la spec activa: `cantidad` y `concentracion_valor` son `float | None`; `unidad` y `concentracion_unidad`, `str | None`; `nro_envases`, `int | None` solo para una secuencia no vacía de dígitos ASCII; `nfpa_salud`, `nfpa_inflamabilidad` y `nfpa_reactividad`, `int | None` con niveles de 0 a 4. Los campos descriptivos, incluido `nfpa_especifico` y `observaciones`, permanecen `str | None`.
 
 ## Reglas de dominio / trampas conocidas
 
 - **Nombres de hojas con espacios:** El Excel original tiene espacios finales (`'Estantes '`, `'Nevera '`, `'Biblioteca '`, `'Mesón 3 central '`). Hacer `.strip()` al mapear hojas.
-- **Encabezados dobles:** Las filas 1 y 2 subdividen cantidades (`volumen_ml`, `masa_g`, `nro_envases`) y **NFPA 704** (`nfpa_salud`, `nfpa_inflamabilidad`, `nfpa_reactividad`, `nfpa_especifico`).
-- **Ubicaciones heredadas:** En `Estantes` y `Nevera`, la ubicación aparece una sola vez por grupo; aplicar `ffill()` antes de limpiar filas vacías.
-- **Tipos mixtos en Excel:** Cantidades y riesgos NFPA mezclan texto y números (`"20 ml"`, `"1L=1,08kg"`, `"1 C/U"`, `"2 o 3"`). Guardar siempre como `str | None`.
-- **Categorías de Biblioteca:** Normalizar espacios y capitalización con `.strip().capitalize()`.
+- **Encabezados dobles de origen:** Las filas 1 y 2 del Excel subdividen los encabezados de volumen (`volumen (ml)`), masa (`masa (g)`), número de envases y **NFPA 704**. Son encabezados fuente, no columnas del modelo: volumen/masa se estructuran como `cantidad` + `unidad`; concentración como `concentracion_valor` + `concentracion_unidad`; los niveles NFPA como enteros y las descripciones como texto.
+- **Ubicaciones heredadas:** En `Estantes` y `Nevera`, la ubicación aparece una sola vez por grupo. La ingesta la hereda en una pasada antes de descartar filas sin nombre; las filas que solo fijan ubicación actualizan la herencia y no generan aviso.
+- **Tipos mixtos en Excel:** Cantidades y concentraciones admiten números simples en sus campos `float` y unidad; `nro_envases` solo se guarda como entero si contiene dígitos ASCII. Los tres niveles NFPA se guardan como enteros de 0 a 4 según RF-22. Valores rechazados y descripciones se conservan en observaciones o `nfpa_especifico` después de aplicar RF-8; no convertirlos ni descartarlos.
+- **Estado físico:** Normalizar únicamente a `Sólido`, `Líquido` u `Otros`; las mezclas se asignan a `Otros` y su texto de origen se conserva en observaciones después de aplicar RF-8.
+- **Catálogos abiertos:** `zona`, `ubicacion`, `categoria` (reactivos y Biblioteca) y `recipiente` son textos extensibles, no enums. El encabezado fuente `Clasificación` de Mesón 3 central se almacena en `categoria`; no hay una columna `clasificacion` separada en `Reactivo`.
+- **Categorías de Biblioteca:** Canonicalizar `Biología celular` solo ante variantes de tildes, capitalización o espacios; aplicar las equivalencias explícitas `Revista Cienfi` → `Revista científica` y `Fisicoquimica` → `Fisicoquímica`. Otras categorías permanecen abiertas y se normalizan sin añadir equivalencias heurísticas.
 - **Hardware destino:** Raspberry Pi 4 (ARM64, 2 GB RAM, Debian 13). Prohibido Docker; minimizar consumo de RAM.
 - Lee `docs/constitution.md` y la spec activa (`specs/NNN-*/`) antes de tocar código.
 
@@ -44,12 +46,13 @@ Sistema web en red local para gestionar el inventario de reactivos, muestras y m
 
 - ✅ **Siempre:** Leer `MEMORY.md` al iniciar; mantener compatibilidad con SQLite WAL; validar conteos tras importar Excel.
 - ⚠️ **Pregunta antes:** Añadir dependencias nuevas en `pyproject.toml`, alterar columnas de `models.py` o cambiar puertos en `rxconfig.py`.
-- 🚫 **Nunca:** Usar Docker, guardar contraseñas/tokens en archivos o memoria, modificar el `.xlsx` original del laboratorio, ni convertir cantidades/NFPA a `float`/`int`.
+- 🚫 **Nunca:** Usar Docker, guardar contraseñas/tokens en archivos o memoria, modificar el `.xlsx` original del laboratorio ni convertir valores de cantidad, concentración, envases o NFPA que no cumplan las gramáticas y límites de RF-7, RF-21 y RF-22; conservar esos valores descriptivos/rechazados tras RF-8.
 
 ## Verificación
 
-- Confirmar que `seed_excel.py` importa exactamente **493 reactivos** (198 Estantes, 263 Nevera, 32 Mesón 3) y **79 registros bibliográficos**.
-- Levantar `uv run reflex run` y verificar búsqueda, filtros por zona/NFPA y exportación `.xlsx` sin errores en consola.
+- Los conteos del Excel original son de referencia: **493 reactivos** (198 Estantes, 263 Nevera, 32 Mesón 3) y **79 registros bibliográficos**. Tras una carga expresamente autorizada, revisar el informe y validar conteos; conservar e informar duplicados, nunca descartarlos automáticamente.
+- En el libro original, Estantes y Nevera deben quedar con ubicación; en libros distintos, una fila sin ubicación se conserva y avisa según RF-6.
+- La interfaz de consulta, filtros y exportación `.xlsx` pertenece a una spec posterior; no asumir que ya está implementada.
 
 ## Memoria
 

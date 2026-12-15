@@ -14,6 +14,7 @@ from inventario_ibe.ingesta.texto import (
     decimales_del_formato,
     formato_general,
     normalizar_espacios,
+    parsear_numero_simple,
     texto_mostrado,
     texto_normalizado,
 )
@@ -124,6 +125,11 @@ def test_texto_mostrado_recorta_espacio_duro() -> None:
     assert texto_mostrado("  20 ml  ", "General") == "20 ml"
 
 
+def test_texto_mostrado_aplica_limpieza_tipografica_general() -> None:
+    assert texto_mostrado("\xa0  ácido   acético,  ", "General") == "ácido acético"
+    assert texto_mostrado("1L=1,08kg,", "General") == "1L=1,08kg"
+
+
 def test_los_textos_en_blanco_son_ausentes() -> None:
     assert texto_mostrado(None, "General") is None
     assert texto_mostrado("", "General") is None
@@ -177,3 +183,43 @@ def test_texto_mostrado_otros_tipos_no_lanza() -> None:
     assert texto_mostrado(Decimal("1.10"), "General") == "1.10"
     assert texto_mostrado((1, 2), "General") == "(1, 2)"
     assert texto_mostrado(time(8, 5), "General") == "08:05:00"
+
+
+@pytest.mark.parametrize(
+    ("texto", "unidades", "esperado"),
+    [
+        ("2", ("ml", ""), (2.0, "")),
+        ("1,234 L", ("ml", "L"), (1.234, "L")),
+        ("1.234 µL", ("µL",), (1.234, "µL")),
+        ("3e3 g", ("g",), (3000.0, "g")),
+        ("1E-3 kg", ("kg",), (0.001, "kg")),
+        ("2E+2 mg", ("mg",), (200.0, "mg")),
+        (" 2,5 mM ", ("mM",), (2.5, "mM")),
+    ],
+)
+def test_parsear_numero_simple_acepta_gramatica_y_unidad(
+    texto: str, unidades: tuple[str, ...], esperado: tuple[float, str]
+) -> None:
+    assert parsear_numero_simple(texto, unidades) == esperado
+
+
+@pytest.mark.parametrize(
+    "texto",
+    [
+        "+2 ml",
+        "-2 ml",
+        "1 234 ml",
+        "1,234.5 ml",
+        "1e ml",
+        "1e+ ml",
+        "1L=1,08kg",
+        "2 cm",
+        "١ ml",
+    ],
+)
+def test_parsear_numero_simple_rechaza_formas_fuera_de_gramatica(texto: str) -> None:
+    assert parsear_numero_simple(texto, ("ml",)) is None
+
+
+def test_normalizar_espacios_quita_coma_final_suelta() -> None:
+    assert normalizar_espacios("  texto\xa0 final,  ") == "texto final"

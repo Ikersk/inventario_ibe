@@ -45,9 +45,9 @@ arranca como disponible y su gestión posterior se tratará en otra spec.
   sustituye por completo lo anterior.
 - HU-3. Como administrador del laboratorio, quiero que la carga me confirme cuántos
   registros quedaron por zona y en total para saber si fue completa.
-- HU-4. Como administrador del laboratorio, quiero que el sistema conserve literalmente
-  las cantidades y los valores de riesgo tal como están escritos para no perder
-  información del etiquetado real del laboratorio.
+- HU-4. Como administrador del laboratorio, quiero que el sistema represente las cantidades,
+  concentraciones y riesgos en campos utilizables sin perder expresiones textuales ni datos
+  secundarios para conservar la información del etiquetado real del laboratorio.
 - HU-5. Como administrador del laboratorio, quiero que una carga fallida no deje el
   inventario a medias ni lo destruya para poder seguir trabajando con lo que ya había.
 - HU-6. Como administrador del laboratorio, quiero que el sistema me avise de filas
@@ -72,11 +72,28 @@ arranca como disponible y su gestión posterior se tratará en otra spec.
   disponibilidad. Tiene al menos dos valores, disponible y prestado. En esta spec el único
   valor canónico que se asigna es el literal `disponible`; el valor `prestado` queda
   reservado para una spec posterior.
+- **Estado físico canónico:** valor normalizado de estado físico de un reactivo. Sus únicas
+  opciones son `Sólido`, `Líquido` y `Otros`; una celda vacía permanece ausente. Las
+  combinaciones que indiquen ambos estados, incluidas las expresadas con `/` o la conjunción
+  `y`, sin distinguir orden ni mayúsculas/minúsculas, se normalizan a `Otros`.
 - **Reemplazo total:** la carga sustituye íntegramente el inventario anterior, si lo había.
   No hay fusión, ni conservación de registros que ya no aparezcan en el libro, ni registros
   huérfanos de cargas previas.
 - **Normalización de espacios:** recorte de los espacios en blanco al inicio y al final de
   un texto y colapso de los espacios internos consecutivos en uno solo.
+- **Cantidad numérica simple:** un único valor numérico sin signo inicial en la mantisa (no
+  admite `+` ni `-` al inicio), con como máximo un separador decimal opcional, punto o coma,
+  seguido opcionalmente por una unidad reconocida. También admite notación científica con `e`
+  o `E` y un exponente entero que puede llevar signo `+` o `-`, por ejemplo `1e3` y `1E-3`;
+  el signo del exponente no cuenta como signo inicial de la mantisa. No incluye equivalencias,
+  rangos, razones ni texto descriptivo. `1.234` y `1,234` representan decimales, no miles; el
+  espacio no se acepta como separador de miles, por lo que `1 234` no es una cantidad numérica
+  simple. Si el valor numérico de volumen o masa no incluye unidad, esta se toma de su columna
+  de origen: ml para volumen y g para masa.
+- **Texto no numérico de cantidad o concentración:** cualquier valor de esas celdas que no
+  pueda representarse como un único número y una unidad reconocida; incluye equivalencias,
+  rangos, razones y texto libre. Se conserva en observaciones, no se descarta. La unidad de
+  concentración `Puro` es una excepción explícita: puede registrarse sin valor numérico.
 - **Ubicación heredada:** ubicación física que en el libro aparece escrita una sola vez y
   que se aplica a las filas siguientes de la misma hoja hasta que otra fila fije una
   ubicación distinta. Las filas que solo traen ubicación, sin nombre, también fijan la
@@ -99,8 +116,10 @@ arranca como disponible y su gestión posterior se tratará en otra spec.
 - **RF-3.** CUANDO procese una hoja de sustancias, EL SISTEMA debe crear exactamente un
   registro de reactivo por cada fila con nombre no vacío, conservando los campos que
   provee cada hoja: categoría, ubicación, nombre, marca, fórmula, etiqueta, estado físico,
-  concentración, las cantidades (volumen, masa y número de envases), los cuatro valores de
-  riesgo NFPA 704 y observaciones, con valor ausente cuando la celda esté vacía. Cada
+  concentración (valor y unidad), cantidad (valor y unidad), número de envases, los cuatro
+  campos NFPA 704 y observaciones, con valor ausente cuando la celda esté vacía o no sea
+  aplicable. La cantidad y la unidad sustituyen los campos de volumen y masa; las reglas de
+  selección y conservación de ambos valores se especifican en RF-7. Cada
   reactivo debe registrar como zona la de su hoja de origen (Estantes, Nevera o Mesón 3
   central). El campo recipiente solo se registra en Nevera; categoría y ubicación quedan
   ausentes cuando la hoja no las provee.
@@ -122,21 +141,54 @@ arranca como disponible y su gestión posterior se tratará en otra spec.
   ubicación en la misma hoja, ENTONCES el registro se conserva sin ubicación y se emite un
   aviso con la hoja y el número de fila. La herencia nunca cruza de una hoja a otra y no se
   aplica en Mesón 3 central.
-- **RF-7.** EL SISTEMA debe conservar la representación textual que muestra el libro para
-  las cantidades y los valores de riesgo NFPA 704, sin redondear, convertir a número,
-  reformatear ni truncar: las celdas de texto se guardan tras el recorte de extremos de
-  RF-8, y las celdas numéricas se convierten a su texto mostrado sin añadir decimales ni
-  separadores que no aparezcan (por ejemplo `500`, `2`, `0`, `0,98`/`0.98` según se muestre
-  o `2015`). La literalidad de este RF se comprueba después del recorte de RF-8; «idénticas»
-  en esta spec significa idénticas tras ese recorte. Los espacios en blanco incluyen los
-  separables y los no separables.
-- **RF-8.** EL SISTEMA debe eliminar los espacios en blanco al inicio y al final de todos
-  los campos de texto (incluidos los espacios no separables), sin alterar el contenido
-  interno ni las mayúsculas y minúsculas de nombres, marcas, fórmulas, etiquetas y
-  observaciones.
-- **RF-9.** EL SISTEMA debe unificar las variantes de categoría bibliográfica que solo
-  difieren en espacios o capitalización, de forma que una misma categoría escrita de dos
-  maneras quede registrada con una sola forma canónica.
+- **RF-7.** CUANDO procese las columnas de volumen y masa, EL SISTEMA debe representar sus
+  valores numéricos simples en los campos `cantidad` (float opcional) y `unidad` (str
+  opcional), sin conversiones entre unidades. La mantisa de una cantidad numérica simple no
+  lleva signo inicial: valores como `+2` y `-2` no se aceptan como numéricos y se conservan
+  como texto no numérico según RF-8. Admite como máximo un separador decimal, punto o coma;
+  `1.234 ml` y `1,234 ml` son decimales, no cantidades con separador de miles; `1 234 ml` no
+  es numérico. También admite notación científica con `e` o `E` y exponente entero con signo
+  opcional, por ejemplo `1e3 ml` y `1E-3 ml`; el signo del exponente no es un signo inicial.
+  Si solo uno de los dos
+  campos de origen contiene una cantidad numérica simple válida, esa cantidad y su unidad
+  deben ser la principal. Si ambos contienen texto no numérico o equivalencias, EL SISTEMA debe dejar
+  `cantidad` y `unidad` ausentes y conservar ambos valores completos en `observaciones`
+  después de aplicarles la limpieza tipográfica de RF-8. Si uno contiene texto no numérico
+  o una equivalencia y el otro una cantidad numérica simple válida, EL SISTEMA debe conservar
+  el texto no numérico completo en `observaciones` después de aplicar la limpieza tipográfica
+  de RF-8 y usar la cantidad numérica como principal. Si ambos contienen cantidades
+  numéricas simples válidas, prevalece la masa cuando `estado_fisico` sea `Sólido` y prevalece el
+  volumen cuando sea `Líquido`, `Otros` o esté ausente. El valor no prevalente se conserva
+  en `observaciones` con la etiqueta `Volumen secundario:` o `Masa secundaria:`
+  según corresponda. Para valores numéricos sin unidad explícita, se aplica la unidad de su
+  columna de origen (ml o g). Las unidades reconocidas son ml, L, µL, g, kg y mg; un valor
+  con otra unidad se trata como texto no numérico. No se convierte ni redondea el valor
+  numérico. `nro_envases` debe ser int opcional: solo se asigna cuando su valor es una
+  secuencia no vacía de dígitos ASCII del `0` al `9`, sin signo, punto decimal ni exponente;
+  cualquier otro contenido se conserva íntegro en `observaciones`. Todo
+  texto no numérico de cantidad o concentración que no quede representado en sus campos
+  estructurados se conserva íntegro después de aplicar RF-8. En `observaciones`, EL SISTEMA
+  debe dejar primero el contenido preexistente y añadir después, separados por `; `, los
+  valores presentes en este orden: volumen no numérico (`Volumen:`), masa no numérica
+  (`Masa:`), concentración no numérica (`Concentración:`), cantidad secundaria (etiquetada
+  `Volumen secundario:` o `Masa secundaria:`), envases no numéricos (`Envases:`) y
+  descripciones NFPA (`NFPA salud:`, `NFPA inflamabilidad:`, `NFPA reactividad:`). Debe omitir los elementos
+  ausentes y no crear fragmentos vacíos. Esta regla de orden y separación también se aplica
+  a los datos remitidos a `observaciones` por RF-21 y RF-22. Conservar íntegro el texto no
+  numérico significa conservar su contenido completo después de aplicar RF-8, no mantener
+  la grafía bruta de la celda.
+- **RF-8.** EL SISTEMA debe aplicar a los textos importados (excepto los campos numéricos y
+  unidades canónicas) limpieza tipográfica general: sustituir espacios no separables
+  (`\xa0`) por espacios normales, recortar extremos, colapsar espacios internos
+  consecutivos y quitar una coma final suelta. En `nombre` y `ubicacion`, además, debe
+  capitalizar únicamente la primera letra, sin cambiar el resto del texto. No debe perder
+  contenido descriptivo al normalizar: cualquier detalle que se retire de un valor
+  normalizado se conserva en `observaciones`.
+- **RF-9.** CUANDO procese categorías de Biblioteca, EL SISTEMA debe normalizar como
+  `Biología celular` las variantes que solo difieran en tildes, mayúsculas/minúsculas o
+  espacios. Cualquier errata distinta debe tener una equivalencia explícita para normalizarse;
+  se incluyen `Revista Cienfi` → `Revista científica` y `Fisicoquimica` → `Fisicoquímica`.
+  Las categorías sin equivalencia explícita se conservan normalizadas como textos abiertos.
 - **RF-10.** CUANDO se repita la carga sobre el mismo libro, EL SISTEMA debe dejar el
   inventario con los mismos registros y valores que la primera carga, sin duplicados ni
   residuos de ejecuciones anteriores; no se exige la misma identidad de identificadores
@@ -170,8 +222,12 @@ arranca como disponible y su gestión posterior se tratará en otra spec.
   hoja y número de fila; nunca debe descartar filas automáticamente.
 - **RF-17.** SI una fila no tiene ni nombre ni título, ENTONCES EL SISTEMA debe ignorarla
   y no contarla en los totales, emitiendo además un aviso con la hoja y el número de fila
-  si la fila contiene algún otro dato. SI la fila tiene nombre o título pero el resto de
-  campos están vacíos, ENTONCES EL SISTEMA debe conservarla como registro válido.
+  si contiene un valor en alguna columna reconocida distinta de nombre o título, salvo la
+  ubicación cuando sea una fila que solo fija la ubicación heredada. Los valores de
+  columnas desconocidas no cuentan para este aviso, porque se ignoran según RF-20; la
+  columna de préstamos tampoco cuenta, porque se ignora por completo según RF-5. SI la fila
+  tiene nombre o título pero el resto de campos están vacíos, ENTONCES EL SISTEMA debe
+  conservarla como registro válido.
 - **RF-18.** CUANDO termine cualquier carga, con éxito o abortada, EL SISTEMA debe emitir
   un informe legible en español con el resultado, los conteos por hoja disponibles, los
   avisos emitidos y la causa del aborto si la hubo.
@@ -187,6 +243,100 @@ arranca como disponible y su gestión posterior se tratará en otra spec.
   hojas de sustancias y `Libro` en Biblioteca); SI falta esa columna en una hoja
   reconocida, ENTONCES la carga aborta según RF-15. Las columnas desconocidas se ignoran y
   las columnas opcionales ausentes dejan el valor correspondiente como ausente.
+- **RF-21.** CUANDO procese concentración, EL SISTEMA debe separar una cantidad numérica
+  simple de su unidad y guardarlas como `concentracion_valor` (float opcional) y
+  `concentracion_unidad` (str opcional), sin convertir ni redondear el valor. Para este
+  requisito, la mantisa de una cantidad numérica simple no lleva signo inicial (no admite `+`
+  ni `-` al inicio), tiene como máximo un separador decimal, punto o coma, y va seguida de una
+  unidad admitida. `1.234 mM` y `1,234 mM` representan decimales, no miles; `1 234 mM` no es
+  una cantidad numérica simple. Se admite también notación científica con `e` o `E` y exponente
+  entero con signo opcional: por ejemplo, `1e3 mM` y `1E-3 mM` son numéricos; el signo del
+  exponente no es un signo inicial de la mantisa. Por ejemplo, `2,5 mM` se separa en el valor
+  `2,5` y la unidad `mM`. Las unidades admitidas son %, M, mM, µM, N, mg/mL, X y Puro;
+  las grafías `μM` (mu griega) y `uM` (u latina) se reconocen como variantes de `µM` y se
+  normalizan a `µM`. Un texto, rango, razón, equivalencia o unidad no reconocida (excepto el
+  valor unitario `Puro`) se conserva completo en `observaciones` después de aplicar RF-8,
+  con la etiqueta `Concentración:` y en el orden establecido por RF-7; si solo aparece
+  `Puro`, EL SISTEMA debe conservarlo como unidad aunque no haya valor numérico.
+- **RF-22.** CUANDO procese `nfpa_salud`, `nfpa_inflamabilidad` o `nfpa_reactividad`, EL
+  SISTEMA debe guardar los niveles numéricos de 0 a 4 como int; si la celda expresa un
+  rango con extremos numéricos válidos separados por `o`, `-`, `/` o `a` (por ejemplo,
+  `2 o 3`, `2-3`, `2/3` o `2 a 3`), debe tratar el rango completo como un candidato y
+  asignar su extremo más alto. Si la celda contiene más de un candidato numérico válido,
+  EL SISTEMA debe asignar el mayor de los niveles candidatos (para cada rango, su extremo
+  más alto). Cuando varios candidatos alcancen ese mismo máximo, EL SISTEMA debe asignar
+  el nivel una sola vez, tomar como representante el primer candidato máximo de izquierda
+  a derecha y eliminar los demás candidatos cuyo valor sea ese máximo. Para candidatos
+  con valores distintos, el candidato representativo se determina igualmente por su
+  primera aparición entre los que alcanzan el máximo y los demás candidatos permanecen
+  sujetos a la regla de conservación descrita a continuación. Cuando haya uno o más
+  candidatos válidos, EL SISTEMA debe extraer del texto el token del candidato
+  representativo: si es un rango, se extrae el token de rango completo; si es un candidato
+  independiente, se extrae su token numérico. Todo el texto que reste tras extraer el
+  candidato representativo y eliminar los candidatos duplicados con el valor máximo,
+  incluidos los candidatos con valores distintos no elegidos, debe conservarse después
+  candidatos y los separadores internos que formen parte de ese texto. Al retirar tokens
+  candidatos, EL SISTEMA debe retirar todos los caracteres consecutivos de la lista formada
+  por comas, puntos y coma y espacios que queden como residuales junto a esos tokens
+  retirados, incluidos los que queden en los extremos del texto restante. Cualquier otro
+  signo se conserva; también se conserva el texto descriptivo situado entre candidatos y
+  los separadores internos que formen parte de ese texto. Después de esa limpieza, si no
+  queda texto descriptivo, el fragmento se considera ausente y no se crea una descripción
+  vacía. Si `nfpa_especifico` está vacío, ese fragmento se conserva allí; si ya
+  contiene un valor, se añade a `observaciones` con la etiqueta del campo (`NFPA salud:`,
+  `NFPA inflamabilidad:` o `NFPA reactividad:`), en el orden establecido por RF-7 y sin
+  sobrescribir datos. Si la celda no contiene un nivel o rango válido, todo su contenido
+  se trata como un único fragmento descriptivo y se conserva en `nfpa_especifico` si está
+  vacío o, en caso contrario, se añade a `observaciones` con la etiqueta del campo y en
+  el orden establecido por RF-7, sin convertirlo en nivel. Una celda vacía permanece
+  ausente.
+- **RF-23.** CUANDO importe estado físico, EL SISTEMA debe normalizarlo exclusivamente a
+  `Sólido`, `Líquido` u `Otros`. CUANDO el valor indique explícitamente ambos estados,
+  incluidos los expresados con `/` o la conjunción `y` (por ejemplo, `Sólido/Líquido` o
+  `Sólido y líquido`), sin distinguir el orden ni mayúsculas/minúsculas, EL SISTEMA debe
+  asignar `Otros` y conservar el texto de origen en `observaciones` después de aplicar RF-8.
+  CUANDO indique únicamente uno, EL SISTEMA debe asignar `Sólido` o `Líquido` respectivamente.
+  Los valores que no identifiquen explícitamente ninguno de los dos también se normalizan a
+  `Otros` (incluidos gel, semisólido y gaseoso); cuando sean no vacíos, EL SISTEMA debe
+  conservar su texto de origen, normalizado según RF-8, en `observaciones`. En todos los casos
+  de texto conservado, el contenido preexistente de `observaciones` debe mantenerse primero y
+  los fragmentos deben concatenarse con `; `; si coinciden otros fragmentos remitidos por
+  RF-7, se añaden primero en el orden establecido allí y después el texto de estado físico,
+  sin prefijo adicional. Una celda vacía permanece ausente.
+- **RF-24.** EL SISTEMA debe mantener `zona`, `clasificacion`, `recipiente`, `ubicacion`,
+  las categorías de reactivos de Estantes y Nevera y la categoría de Biblioteca como textos
+  normalizados, sin limitar sus valores a un catálogo cerrado, para permitir que puedan
+  incorporarse valores nuevos mediante una futura interfaz. Este requisito no implica
+  implementar interfaz ni CRUD en esta spec. La limpieza y las normalizaciones de RF-8 y
+  RF-9 no deben impedir conservar una variante nueva que no figure entre las formas canónicas
+  conocidas.
+- **RF-25.** CUANDO `etiqueta` comience por `Marca:` sin distinguir mayúsculas, EL SISTEMA
+  debe extraer el texto de marca hasta la primera coma y normalizarlo. SI `marca` está vacía
+  o ausente y el texto extraído no está vacío, ENTONCES EL SISTEMA debe guardar allí la
+  marca extraída y dejar en `etiqueta` únicamente el texto posterior a la primera coma, o
+  valor ausente si no queda texto. SI `marca` ya contiene un valor y el texto extraído no
+  está vacío, ENTONCES EL SISTEMA debe conservarlo sin reemplazarlo y conservar en
+  `etiqueta` la marca extraída normalizada seguida del texto posterior a la primera coma,
+  si lo hay, separando ambos con una coma y sin añadir el prefijo `Marca:`. SI no se puede
+  extraer una marca no vacía (por ejemplo, `Marca:` o `Marca: , 2018`), ENTONCES EL SISTEMA
+  debe dejar `marca` sin cambios y conservar `etiqueta` completa, sujeta únicamente a la
+  limpieza tipográfica general de RF-8. La normalización de marcas debe unificar, como
+  mínimo, `SIGMA`/`Sigma` a `Sigma`, `J.T.Baker`/`J.T. Baker` a `J.T. Baker` y
+  `Riedel de Haën`/`Riedel-de-Haën` a `Riedel-de-Haën`.
+- **RF-26.** CUANDO importe recipientes, EL SISTEMA debe unificar plurales y variantes
+  conocidas a estas formas: `Viales` → `Vial`, `Tubo de ensayo` → `Tubo`, `Toper de
+  plástico` y `Recipiente de plástico blanco/cuadrado` → `Recipiente plástico`, `Botella
+  grande` y `Botella de plástico` → `Botella`, y `Frasco de compota de vidrio` → `Frasco`.
+  Para las variantes `Viales`, `Tubo de ensayo` y `Toper de plástico` no se añade ningún
+  fragmento a `observaciones`; en particular, `de ensayo` no se extrae de `Tubo de ensayo`.
+  Para `Recipiente de plástico blanco/cuadrado`, `Botella grande`, `Botella de plástico` y
+  `Frasco de compota de vidrio`, EL SISTEMA debe añadir respectivamente `blanco/cuadrado`,
+  `grande`, `de plástico` y `de compota de vidrio` a `observaciones`, tras aplicar RF-8 y sin
+  añadirles otro prefijo. Cada detalle de recipiente presente se añade al final de
+  `observaciones`, después del contenido previo, de los fragmentos de RF-7 en el orden allí
+  establecido y del texto de estado físico de RF-23; se concatena con `; ` y se omiten los
+  elementos ausentes, sin crear fragmentos vacíos. Los valores nuevos no incluidos en estas
+  equivalencias se conservan normalizados como textos abiertos.
 
 ## Requisitos no funcionales
 
@@ -209,17 +359,79 @@ arranca como disponible y su gestión posterior se tratará en otra spec.
 
 ## Casos límite
 
-- **Cantidades mixtas:** celdas con texto y números mezclados (`20 ml`, `1L=1,08kg`,
-  `1 C/U`, `2 o 3`, `0.5L`) se conservan literalmente; ninguna se convierte ni se descarta.
-  Las celdas numéricas se recuperan como su texto mostrado: `500.0` como `500`, `2.0` como
-  `2`, `0.0` como `0`.
-- **Riesgo NFPA con texto libre o vacío:** se conserva el texto; una celda vacía queda como
-  valor ausente, no como `0`.
-- **Etiqueta heterogénea en Nevera:** la columna mezcla códigos, años (`2015`, `2017`) y
-  marcas (`Marca: SIGMA`); se conserva el texto limpio sin imponer formato. Un año numérico
-  como `2015.0` se recupera como `2015`.
-- **Espacio no separable en una celda de texto** (por ejemplo `'\xa060 mL'` en Nevera): se
-  recorta como espacio en blanco y queda `60 mL` (RF-8).
+- **Cantidad y masa simultáneas:** si ambas celdas contienen valores numéricos simples,
+  prevalece masa para `Sólido` y volumen para `Líquido`, `Otros` o estado ausente; el otro
+  valor queda en `observaciones` con su etiqueta secundaria. Si solo una es numérica simple,
+  esa prevalece; cualquier equivalencia o texto no numérico en la otra se conserva también
+  en `observaciones`.
+- **Estados físicos combinados o no reconocidos:** las entradas `Sólido/Líquido`,
+  `Líquido/Sólido`, `líquido/sólido` y `Sólido y líquido` se normalizan a `Otros`, sin
+  distinguir orden ni mayúsculas/minúsculas, y sus textos de origen se conservan en
+  `observaciones` después de aplicar RF-8. Por ejemplo, `Sólido/Líquido` produce estado
+  `Otros` y el fragmento `Sólido/Líquido`; `Sólido y líquido` produce estado `Otros` y el
+  fragmento `Sólido y líquido`. En ambos casos se conserva primero cualquier observación
+  previa, luego los fragmentos de RF-7 en su orden aprobado y después el texto de estado
+  físico, separados por `; ` y sin prefijo adicional. `Sólido` y `Líquido` individuales
+  conservan su forma canónica; `gel`, `semisólido` y `gaseoso` también se normalizan a `Otros`
+  y su texto de origen, tras RF-8, se conserva en `observaciones` (RF-8, RF-23). Una celda
+  vacía permanece ausente.
+- **Equivalencias o texto de cantidad/concentración/envases:** valores como `1L=1,08kg`,
+  `2,5L=0.791g/cm3`, `1 C/U` y `29.2:0.8` no se convierten en números ni se descartan.
+  Los valores de cantidad y concentración pasan completos a `observaciones` después de
+  aplicar RF-8; `2,5L` como valor simple con unidad reconocida sí es una cantidad numérica,
+  y un entero simple de envases como `2` se guarda como int.
+- **Signo y notación científica en cantidad o concentración:** `+2 ml` y `-2 mM` no son
+  cantidades numéricas simples porque la mantisa tiene signo inicial; se conservan tras RF-8
+  como texto no numérico en `observaciones`, con las etiquetas `Volumen:` y `Concentración:`.
+  En cambio, `1e3 ml` y `1E-3 mM` son numéricos simples: el signo opcional tras `e` o `E`
+  pertenece al exponente y no es un signo inicial de la mantisa.
+- **Gramática de número de envases:** solo una secuencia no vacía de dígitos ASCII del `0`
+  al `9` sin signo, punto decimal ni exponente, como `2`, se guarda como int. `+2`, `-2`,
+  `2.0`, `1e3`, un dígito no ASCII como `٢` y cualquier otro valor que no cumpla esa
+  gramática no se convierten y se conservan en `observaciones` con la etiqueta `Envases:`
+  (RF-7). Esta regla es independiente
+  de la gramática más amplia de cantidad y concentración.
+- **Separadores decimales y de miles:** `1.234 ml` y `1,234 mM` se interpretan con punto y
+  coma decimales, respectivamente, no como miles; `1 234 ml` no es una cantidad numérica
+  simple porque el espacio no se acepta como separador de miles.
+- **Concatenación simultánea en observaciones:** si coinciden varios datos que deban añadirse,
+  se conserva primero el contenido previo y luego se añaden solo los elementos presentes,
+  separados por `; `, con las etiquetas y el orden de RF-7: `Volumen:`, `Masa:`,
+  `Concentración:`, `Volumen secundario:` o `Masa secundaria:`, `Envases:`, `NFPA salud:`,
+  `NFPA inflamabilidad:` y `NFPA reactividad:`. Por ejemplo: `nota previa; Volumen: <texto>;
+  Masa: <texto>; Concentración: <texto>; Masa secundaria: <valor>; Envases: <texto>;
+  NFPA salud: <descripción>; NFPA inflamabilidad: <descripción>; NFPA reactividad:
+  <descripción>`; cualquier campo ausente se omite sin dejar separadores vacíos.
+- **Concentración numérica o especial:** un valor como `2,5 mM` se separa en valor numérico
+  y unidad `mM`; `μM` y `uM` se reconocen y normalizan a `µM`; `Puro` se conserva como
+  unidad con valor ausente. Texto libre, rangos y unidades no reconocidas se conservan en
+  `observaciones`.
+- **Riesgo NFPA con rango, texto libre, múltiples candidatos o vacío:** `2 o 3`, `2-3`,
+  `2/3` y `2 a 3` producen el nivel 3 al elegir el extremo más alto válido; cada rango cuenta
+  como un único candidato y, al extraerlo, se retira el token de rango completo. En
+  `2-3 Corrosivo; Reactivo`, se asigna el nivel 3 y se conserva todo lo que resta tras
+  extraer `2-3`, es decir, `Corrosivo; Reactivo`, como un único fragmento normalizado tras
+  RF-8, sin separar las descripciones. Si `nfpa_especifico` está vacío, el fragmento se
+  guarda allí; si ya contiene un valor, se añade a `observaciones` con la etiqueta del campo
+  (`NFPA salud:`, `NFPA inflamabilidad:` o `NFPA reactividad:`) y en el orden de RF-7. En
+  `Corrosivo 2, reactivo 3` hay dos candidatos independientes: se asigna el nivel máximo,
+  3; se extrae su token numérico `3` y se conserva todo el resto textual, `Corrosivo 2,
+  reactivo`, como un único fragmento descriptivo en el mismo destino. Si hay candidatos
+  repetidos con el mismo valor máximo, el nivel se asigna una sola vez, se conserva como
+  representante el primero de izquierda a derecha y se eliminan del resto los candidatos
+  duplicados de ese valor: `3, 3` produce nivel 3 sin descripción residual ni separadores sobrantes; `3, Corrosivo,
+  3` produce nivel 3 y conserva exactamente `Corrosivo` como descripción, sin comas sobrantes en los extremos; además, `3,, Corrosivo;; 3` también produce nivel 3 y conserva exactamente `Corrosivo`, eliminando o colapsando únicamente comas, puntos y coma y espacios residuales junto a los tokens retirados; cualquier otro signo se conserva. Los candidatos de valores
+  distintos no elegidos siguen conservándose en el único fragmento restante conforme a
+  RF-22. Una celda sin nivel o rango válido se conserva íntegra como un único fragmento en
+  ese destino; una celda vacía queda ausente, no como `0`.
+- **Etiqueta heterogénea en Nevera:** códigos y años (`2015`, `2017`) permanecen en
+  `etiqueta`. Si la columna `marca` está vacía o ausente, `Marca: SIGMA` deja `Sigma` en
+  `marca` y, sin coma, `etiqueta` queda ausente; `Marca: SIGMA, 2018` deja `2018` en
+  `etiqueta`. Si `marca` ya contiene `Bayer`, se conserva ese valor y `Marca: SIGMA, 2018`
+  deja `Sigma, 2018` en `etiqueta`, sin el prefijo `Marca:`.
+- **Espacio no separable, dobles espacios o coma final** en un texto: se sustituye `\xa0`,
+  colapsan espacios y se quita la coma final suelta; nombre y ubicación capitalizan su
+  primera letra (RF-8).
 - **Encabezados con espacios finales** (`Ubicación `, `Categoría `, `Préstamos `,
   `Cantidad inicial `): se recortan al identificar las columnas (RF-20).
 - **Encabezados partidos en dos filas:** en Estantes, Nevera y Mesón 3 central las
@@ -242,8 +454,19 @@ arranca como disponible y su gestión posterior se tratará en otra spec.
 - **Nombre repetido en la misma zona almacenada y marca:** se conservan todos los registros
   implicados y se informa cada uno como duplicado, usando la normalización de espacios y
   sin distinguir mayúsculas.
-- **Categoría bibliográfica con espaciado o capitalización irregular** (`Fisiología y b...`
-  frente a `Fisiología y B...`): se unifica en una sola categoría canónica.
+- **Categoría bibliográfica con tildes, erratas o capitalización irregular:** las variantes
+  de `Biología celular` que solo difieren en tildes, mayúsculas/minúsculas o espacios se
+  guardan como `Biología celular`; las erratas distintas solo se normalizan si tienen una
+  equivalencia explícita, como `Revista Cienfi` y `Fisicoquimica` (RF-9). Las categorías sin
+  equivalencia explícita se conservan como textos abiertos.
+- **Variantes de marca o recipiente:** las variantes incluidas en RF-25 y RF-26 producen
+  sus formas canónicas. No se añade detalle a `observaciones` para `Viales`, `Tubo de ensayo`
+  ni `Toper de plástico`; para `Recipiente de plástico blanco/cuadrado`, `Botella grande`,
+  `Botella de plástico` y `Frasco de compota de vidrio` se añaden respectivamente
+  `blanco/cuadrado`, `grande`, `de plástico` y `de compota de vidrio`, tras RF-8 y sin otro
+  prefijo. Si coincide cualquiera de estos detalles con observaciones previas, fragmentos de
+  RF-7 o texto de estado físico de RF-23, se añade al final en ese orden, separado por `; `;
+  se omiten los elementos ausentes y no se crean fragmentos vacíos (RF-26).
 - **Hoja renombrada con espacio extra o espacio final:** se reconoce igualmente.
 - **Hoja adicional desconocida** en el libro: se ignora y se informa.
 - **Hoja reconocida presente pero vacía:** si el libro tiene al menos un registro válido en
@@ -292,9 +515,14 @@ arranca como disponible y su gestión posterior se tratará en otra spec.
    valores, sin duplicados ni residuos de la ejecución anterior.
 3. Cargar un libro con menos filas que el anterior elimina del inventario los registros que
    ya no figuran en él, sin dejar huérfanos.
-4. Al menos cinco expresiones mixtas reales de cantidades, cinco valores NFPA y celdas
-   numéricas representativas (por ejemplo `500.0` como `500`, `2015.0` como `2015`) se
-   recuperan idénticas al texto mostrado por el libro, tras el recorte de extremos de RF-8.
+4. Las pruebas verifican que valores numéricos simples se representan en cantidad/unidad,
+   concentración/unidad y `nro_envases` con los tipos especificados, y que textos o
+   equivalencias no numéricas como `1L=1,08kg`, `1 C/U` y `29.2:0.8` quedan íntegros en
+   `observaciones` sin sobrescribir su contenido previo. También verifican que `1.234` y
+   `1,234` son decimales, que `1e3` y `1E-3` se aceptan como notación científica, y que
+   `+2`, `-2` y `1 234` no son números simples para cantidad y concentración (RF-7, RF-21).
+    Para envases, se verifica que `2` se asigna como int, mientras `+2`, `-2`, `2.0`, `1e3`, `٢` y otras formas no conformes
+    se conservan en `observaciones` con la etiqueta `Envases:` (RF-7).
 5. En la carga del libro original, todos los registros de Estantes y Nevera tienen
    ubicación no vacía. Si otra carga encuentra una fila sin ubicación y sin ninguna
    anterior en la misma hoja, el registro se conserva sin ubicación y se avisa (RF-6).
@@ -320,7 +548,36 @@ arranca como disponible y su gestión posterior se tratará en otra spec.
     el libro (RNF-5).
 16. Existe al menos una prueba automatizada por cada RF, todas en verde, con una matriz de
     trazabilidad RF ↔ prueba.
+17. Las pruebas cubren las prioridades definidas cuando volumen y masa son simultáneamente
+    numéricos (`Sólido` selecciona masa; `Líquido`, `Otros` y estado ausente seleccionan
+    volumen), cuando solo uno es numérico y cuando uno o ambos son texto/equivalencia; además,
+    comprueban la conservación de valores no principales en `observaciones` (RF-7).
+18. Los niveles NFPA válidos se guardan como enteros entre 0 y 4, los rangos eligen el mayor,
+    las descripciones se conservan fuera de los campos numéricos y las celdas vacías siguen
+    ausentes. Las pruebas verifican los tres estados físicos canónicos (`Sólido`, `Líquido`
+    y `Otros`), que `Sólido/Líquido` y `Sólido y líquido` se normalizan a `Otros` y conservan
+    cada texto de origen en `observaciones` tras RF-8; verificarán también la concatenación
+    con observaciones previas y fragmentos de RF-7 en el orden establecido, así como que,
+    cuando volumen y masa sean simultáneamente numéricos, prevalece volumen para `Otros`.
+    También comprobarán que `Sólido` y `Líquido` individuales conservan su forma, que gel,
+    semisólido y gaseoso se normalizan a `Otros` conservando sus textos en `observaciones`, y
+    que una celda vacía permanece ausente (RF-22, RF-23). Las pruebas NFPA incluyen celdas con dos candidatos no empatados y
+    candidatos repetidos con el mismo máximo, verifican el desempate por primera aparición,
+    la asignación del nivel una sola vez, la eliminación de candidatos duplicados iguales y
+    la conservación del resto en un único fragmento descriptivo y que al retirar candidatos
+    se retiran todos los caracteres consecutivos de comas, puntos y coma y espacios que queden como residuales junto a los tokens retirados,
+    conservando cualquier otro signo: `3, 3` → nivel 3 sin descripción ni separadores;
+    `3, Corrosivo, 3`, `3,, Corrosivo;; 3` y `3,,, Corrosivo;;; 3` → nivel 3 con descripción exactamente
+    `Corrosivo` (RF-22).
+19. Las pruebas verifican los ejemplos de normalización de marcas, etiquetas, recipientes y
+    categorías de Biblioteca, incluidos los detalles de recipientes que deben conservarse
+    en `observaciones` al final del contenido previo, los fragmentos de RF-7 y el texto de
+    estado físico de RF-23, concatenados con `; ` y omitiendo los ausentes; también verifican
+    la limpieza tipográfica y valores nuevos de catálogos abiertos (RF-8, RF-9, RF-24 a RF-26).
+20. La importación del libro original sigue produciendo 493 reactivos (198 Estantes, 263
+    Nevera, 32 Mesón 3 central) y 79 registros bibliográficos; toda transformación de campos
+    cumple sus tipos y las reglas de conservación descritas en esta spec.
 
 ## Dudas abiertas
 
-Ninguna.
+No hay dudas abiertas.

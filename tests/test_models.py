@@ -1,13 +1,13 @@
 """Pruebas de los modelos `Reactivo` y `MaterialBibliografico` (RF-3, RF-5).
 
-Todas las pruebas usan una base de datos temporal en `tmp_path` y comprueban que
-las cantidades y los riesgos NFPA se guardan y recuperan como texto literal.
+Todas las pruebas usan una base de datos temporal en `tmp_path` y comprueban los
+campos estructurados y descriptivos del modelo de reactivo.
 """
 
 from pathlib import Path
 
 import pytest
-from sqlalchemy import Engine, inspect, select
+from sqlalchemy import Engine, Float, Integer, String, inspect, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -24,11 +24,12 @@ CAMPOS_REACTIVO = {
     "formula",
     "etiqueta",
     "estado_fisico",
-    "concentracion",
+    "cantidad",
+    "unidad",
+    "concentracion_valor",
+    "concentracion_unidad",
     "recipiente",
     "observaciones",
-    "volumen",
-    "masa",
     "nro_envases",
     "nfpa_salud",
     "nfpa_inflamabilidad",
@@ -67,7 +68,41 @@ def test_columnas_coinciden_con_la_spec() -> None:
     assert set(Base.metadata.tables["material_bibliografico"].columns.keys()) == CAMPOS_BIBLIOGRAFIA
 
 
-def test_cantidades_y_nfpa_se_conservan_como_texto(
+def test_tipos_y_nulabilidad_de_campos_estructurados() -> None:
+    columnas = Base.metadata.tables["reactivo"].columns
+
+    for nombre in ("cantidad", "concentracion_valor"):
+        assert isinstance(columnas[nombre].type, Float)
+        assert columnas[nombre].nullable is True
+
+    for nombre in ("nro_envases", "nfpa_salud", "nfpa_inflamabilidad", "nfpa_reactividad"):
+        assert isinstance(columnas[nombre].type, Integer)
+        assert columnas[nombre].nullable is True
+
+    campos_texto_opcionales = (
+        "ubicacion",
+        "categoria",
+        "marca",
+        "formula",
+        "etiqueta",
+        "estado_fisico",
+        "unidad",
+        "concentracion_unidad",
+        "recipiente",
+        "observaciones",
+        "nfpa_especifico",
+    )
+    for nombre in campos_texto_opcionales:
+        assert isinstance(columnas[nombre].type, String)
+        assert columnas[nombre].nullable is True
+
+    assert isinstance(columnas["zona"].type, String)
+    assert isinstance(columnas["nombre"].type, String)
+    assert columnas["zona"].nullable is False
+    assert columnas["nombre"].nullable is False
+
+
+def test_campos_estructurados_y_descriptivos_roundtrip_en_sqlite_temporal(
     bd: tuple[Engine, sessionmaker[Session]],
 ) -> None:
     _, fabrica = bd
@@ -77,34 +112,40 @@ def test_cantidades_y_nfpa_se_conservan_como_texto(
             Reactivo(
                 zona="Nevera",
                 nombre="Reactivo de prueba",
-                volumen="1L=1,08kg",
-                masa="1 C/U",
-                nro_envases="500",
-                nfpa_salud="2 o 3",
-                nfpa_inflamabilidad="0.5L",
+                cantidad=1.08,
+                unidad="kg",
+                concentracion_valor=2.5,
+                concentracion_unidad="mM",
+                nro_envases=500,
+                nfpa_salud=3,
+                nfpa_inflamabilidad=1,
+                nfpa_reactividad=0,
+                nfpa_especifico="Oxidante",
+                observaciones="Nota descriptiva conservada",
             )
         )
         sesion.commit()
 
     with fabrica() as sesion:
         reactivo = sesion.scalars(select(Reactivo)).one()
-        recuperados = {
-            "volumen": reactivo.volumen,
-            "masa": reactivo.masa,
-            "nro_envases": reactivo.nro_envases,
-            "nfpa_salud": reactivo.nfpa_salud,
-            "nfpa_inflamabilidad": reactivo.nfpa_inflamabilidad,
-        }
 
-    assert recuperados == {
-        "volumen": "1L=1,08kg",
-        "masa": "1 C/U",
-        "nro_envases": "500",
-        "nfpa_salud": "2 o 3",
-        "nfpa_inflamabilidad": "0.5L",
-    }
-    for valor in recuperados.values():
-        assert isinstance(valor, str)
+    assert reactivo.cantidad == pytest.approx(1.08)
+    assert isinstance(reactivo.cantidad, float)
+    assert reactivo.unidad == "kg"
+    assert reactivo.concentracion_valor == pytest.approx(2.5)
+    assert isinstance(reactivo.concentracion_valor, float)
+    assert reactivo.concentracion_unidad == "mM"
+    assert reactivo.nro_envases == 500
+    assert isinstance(reactivo.nro_envases, int)
+    assert reactivo.nfpa_salud == 3
+    assert reactivo.nfpa_inflamabilidad == 1
+    assert reactivo.nfpa_reactividad == 0
+    assert all(
+        isinstance(valor, int)
+        for valor in (reactivo.nfpa_salud, reactivo.nfpa_inflamabilidad, reactivo.nfpa_reactividad)
+    )
+    assert reactivo.nfpa_especifico == "Oxidante"
+    assert reactivo.observaciones == "Nota descriptiva conservada"
 
 
 def test_campos_opcionales_admiten_nulo(bd: tuple[Engine, sessionmaker[Session]]) -> None:
@@ -116,9 +157,26 @@ def test_campos_opcionales_admiten_nulo(bd: tuple[Engine, sessionmaker[Session]]
 
     with fabrica() as sesion:
         reactivo = sesion.scalars(select(Reactivo)).one()
-        assert reactivo.ubicacion is None
-        assert reactivo.volumen is None
-        assert reactivo.nfpa_salud is None
+        for campo in (
+            "ubicacion",
+            "categoria",
+            "marca",
+            "formula",
+            "etiqueta",
+            "estado_fisico",
+            "cantidad",
+            "unidad",
+            "concentracion_valor",
+            "concentracion_unidad",
+            "recipiente",
+            "observaciones",
+            "nro_envases",
+            "nfpa_salud",
+            "nfpa_inflamabilidad",
+            "nfpa_reactividad",
+            "nfpa_especifico",
+        ):
+            assert getattr(reactivo, campo) is None
         assert reactivo.nombre == "Solo obligatorios"
 
 
@@ -178,5 +236,5 @@ def test_columnas_obligatorias_marcadas_no_nulas() -> None:
     assert tabla_reactivo.c.nombre.nullable is False
     assert tabla_bibliografia.c.titulo.nullable is False
     assert tabla_bibliografia.c.estado_prestamo.nullable is False
-    assert tabla_reactivo.c.volumen.nullable is True
+    assert tabla_reactivo.c.cantidad.nullable is True
     assert tabla_reactivo.c.nfpa_salud.nullable is True

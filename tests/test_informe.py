@@ -43,6 +43,21 @@ def test_conteos_desconocidos_no_se_presentan_como_ceros() -> None:
     assert "no se pudo verificar" in informe
 
 
+def test_informe_distingue_aborto_de_sustitucion_atomica_no_verificada() -> None:
+    resultado = ResultadoCarga(
+        valido=False,
+        causa_aborto="No se pudieron leer los conteos posteriores a la sustitución.",
+        inventario_modificado=True,
+    )
+
+    informe = construir_informe(resultado, None, None)
+
+    assert "CARGA ABORTADA" in informe
+    assert "No se pudieron leer los conteos" in informe
+    assert "La sustitución atómica se completó" in informe
+    assert "El inventario anterior no se ha modificado" not in informe
+
+
 def test_informe_de_exito_avisa_de_conteos_distintos_y_cambio_de_integridad() -> None:
     resultado = ResultadoCarga(
         valido=True,

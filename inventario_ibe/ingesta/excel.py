@@ -14,6 +14,7 @@ from datetime import datetime
 from itertools import zip_longest
 from pathlib import Path
 from typing import Iterable, Sequence
+from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
 
 from openpyxl import load_workbook
@@ -106,6 +107,8 @@ def leer_libro(ruta: str | Path) -> LibroCrudo:
         libro = load_workbook(camino, data_only=True)
     except FileNotFoundError as error:
         raise LibroInvalido(f"No existe el libro «{camino}».") from error
+    except ParseError as error:
+        raise _error_xml_malformado(camino, error) from error
     except (OSError, BadZipFile, InvalidFileException, ValueError) as error:
         raise LibroInvalido(f"«{camino}» no es un libro de cálculo válido.") from error
 
@@ -117,10 +120,21 @@ def leer_libro(ruta: str | Path) -> LibroCrudo:
             ]
             for nombre in libro.sheetnames
         }
+    except ParseError as error:
+        raise _error_xml_malformado(camino, error) from error
     finally:
         libro.close()
 
     return LibroCrudo(hojas=hojas)
+
+
+def _error_xml_malformado(camino: Path, error: ParseError) -> LibroInvalido:
+    """Describe en español un XML interno inválido sin propagar el error técnico."""
+    linea, columna = error.position
+    return LibroInvalido(
+        f"El XML interno de «{camino}» está malformado "
+        f"(línea {linea}, columna {columna})."
+    )
 
 
 def resolver_hojas(nombres: Iterable[str]) -> dict[str, str | None]:

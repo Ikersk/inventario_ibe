@@ -19,7 +19,16 @@ from inventario_ibe.ingesta.excel import (
     resolver_hojas,
     unir_cabeceras,
 )
-from inventario_ibe.ingesta.limpieza import Aviso, ResultadoCarga, extraer_sustancias
+from inventario_ibe.ingesta.limpieza import (
+    Aviso,
+    ResultadoCarga,
+    extraer_biblioteca,
+    extraer_nfpa,
+    extraer_sustancias,
+    parsear_cantidad,
+    parsear_concentracion,
+    parsear_envases,
+)
 
 RUTA_LIBRO_REAL = (
     Path(__file__).resolve().parent.parent / "data" / "inventario lab biofisica ibe.xlsx"
@@ -90,11 +99,12 @@ CAMPOS_REACTIVO = {
     "formula",
     "etiqueta",
     "estado_fisico",
-    "concentracion",
+    "cantidad",
+    "unidad",
+    "concentracion_valor",
+    "concentracion_unidad",
     "recipiente",
     "observaciones",
-    "volumen",
-    "masa",
     "nro_envases",
     "nfpa_salud",
     "nfpa_inflamabilidad",
@@ -230,8 +240,143 @@ def test_fila_con_solo_nombre_es_un_registro_valido() -> None:
     assert registro["nombre"] == "Reactivo"
     assert registro["marca"] is None
     assert registro["observaciones"] is None
-    assert registro["volumen"] is None
+    assert registro["cantidad"] is None
+    assert registro["unidad"] is None
     assert avisos[0].codigo == "SIN_UBICACION"
+
+
+def test_rf8_limpia_textos_y_solo_capitaliza_nombre_y_ubicacion() -> None:
+    fila = _fila(
+        MAPA_ESTANTES,
+        {
+            "ubicacion": "\xa0  eSTaNte   1,  ",
+            "nombre": "  áCIDO   ACÉTICO,  ",
+            "categoria": "  cATegoría   nueva, ",
+            "marca": "  mERCK   LABS, ",
+            "formula": "  H2O   +   NaCl, ",
+            "etiqueta": "  etiqueta   mixta, ",
+            "observaciones": "  nota   previa, ",
+        },
+    )
+
+    registro = extraer_sustancias([fila], "Estantes", MAPA_ESTANTES, PRIMERA_FILA)[0][0]
+
+    assert registro["ubicacion"] == "ESTaNte 1"
+    assert registro["nombre"] == "ÁCIDO ACÉTICO"
+    assert registro["categoria"] == "cATegoría nueva"
+    assert registro["marca"] == "mERCK LABS"
+    assert registro["formula"] == "H2O + NaCl"
+    assert registro["etiqueta"] == "etiqueta mixta"
+    assert registro["observaciones"] == "nota previa"
+
+
+def test_fila_solo_con_valor_en_columna_desconocida_no_avisa() -> None:
+    fila = _fila(MAPA_ESTANTES, {})
+    fila.append(Celda("dato ajeno", "General"))
+
+    _, avisos = extraer_sustancias([fila], "Estantes", MAPA_ESTANTES, PRIMERA_FILA)
+
+    assert avisos == []
+
+
+def test_fila_biblioteca_solo_con_valor_desconocido_o_prestamo_no_avisa() -> None:
+    columnas = {"titulo": 0, "autor": 1, "categoria": 2, "codigo": 3, "prestamos": 4}
+    fila_desconocida = [Celda(None, "General") for _ in range(6)]
+    fila_desconocida[5] = Celda("dato ajeno", "General")
+    fila_prestamo = [Celda(None, "General") for _ in range(5)]
+    fila_prestamo[4] = Celda("Prestado", "General")
+
+    _, avisos = extraer_biblioteca([fila_desconocida, fila_prestamo], columnas, 2)
+
+    assert avisos == []
+
+
+@pytest.mark.parametrize(
+    ("marca", "etiqueta", "marca_esperada", "etiqueta_esperada"),
+    [
+        (None, "Marca: SIGMA", "Sigma", None),
+        (None, "mArCa: SIGMA, 2018", "Sigma", "2018"),
+        ("Bayer", "Marca: SIGMA, 2018", "Bayer", "Sigma, 2018"),
+        ("J.T.Baker", "2017", "J.T. Baker", "2017"),
+        ("Riedel de Haën", "Marca: Riedel-de-Haën, 2019", "Riedel-de-Haën", "Riedel-de-Haën, 2019"),
+        ("SIGMA", "Marca: , 2018", "SIGMA", "Marca: , 2018"),
+    ],
+)
+def test_normaliza_marca_y_extrae_marca_de_etiqueta(
+    marca: str | None,
+    etiqueta: str,
+    marca_esperada: str,
+    etiqueta_esperada: str | None,
+) -> None:
+    registro = extraer_sustancias(
+        [
+            _fila(
+                MAPA_ESTANTES,
+                {"ubicacion": "Estante 1", "nombre": "Reactivo", "marca": marca, "etiqueta": etiqueta},
+            )
+        ],
+        "Estantes",
+        MAPA_ESTANTES,
+        PRIMERA_FILA,
+    )[0][0]
+
+    assert registro["marca"] == marca_esperada
+    assert registro["etiqueta"] == etiqueta_esperada
+
+
+@pytest.mark.parametrize(
+    ("origen", "recipiente_esperado", "detalle"),
+    [
+        ("Viales", "Vial", None),
+        ("Tubo de ensayo", "Tubo", None),
+        ("Toper de plástico", "Recipiente plástico", None),
+        ("Recipiente de plástico blanco/cuadrado", "Recipiente plástico", "blanco/cuadrado"),
+        ("Botella grande", "Botella", "grande"),
+        ("Botella de plástico", "Botella", "de plástico"),
+        ("Frasco de compota de vidrio", "Frasco", "de compota de vidrio"),
+        ("  NUEVO   recipiente,  ", "NUEVO recipiente", None),
+    ],
+)
+def test_normaliza_recipiente_y_conserva_solo_los_detalles_aprobados(
+    origen: str, recipiente_esperado: str, detalle: str | None
+) -> None:
+    registro = extraer_sustancias(
+        [
+            _fila(
+                MAPA_NEVERA,
+                {"ubicacion": "Nevera 1", "nombre": "Reactivo", "recipiente": origen},
+            )
+        ],
+        "Nevera",
+        MAPA_NEVERA,
+        PRIMERA_FILA,
+    )[0][0]
+
+    assert registro["recipiente"] == recipiente_esperado
+    assert registro["observaciones"] == detalle
+
+
+def test_detalles_recipiente_se_añaden_al_final_de_observaciones() -> None:
+    registro = extraer_sustancias(
+        [
+            _fila(
+                MAPA_NEVERA,
+                {
+                    "ubicacion": "Nevera 1",
+                    "nombre": "Reactivo",
+                    "recipiente": "Botella grande",
+                    "observaciones": "nota  previa",
+                    "estado_fisico": "semisólido",
+                    "volumen": "equivalencia",
+                },
+            )
+        ],
+        "Nevera",
+        MAPA_NEVERA,
+        PRIMERA_FILA,
+    )[0][0]
+
+    assert registro["observaciones"] == "nota previa; Volumen: equivalencia; semisólido; grande"
 
 
 def test_recipiente_solo_aparece_en_nevera() -> None:
@@ -273,12 +418,17 @@ def test_literalidad_de_cantidades_y_nfpa() -> None:
     # `_fila` es la clave interna de trazabilidad que T8 debe eliminar al insertar.
     assert set(registro) == CAMPOS_REACTIVO | {"_fila"}
     assert registro["_fila"] == PRIMERA_FILA
-    assert registro["volumen"] == "1L=1,08kg"
-    assert registro["masa"] == "1 C/U"
-    assert registro["nro_envases"] == "1 C/U"
-    assert registro["nfpa_salud"] == "2 o 3"
-    assert registro["nfpa_inflamabilidad"] == "0"
-    assert registro["nfpa_reactividad"] == "1"
+    assert registro["cantidad"] is None
+    assert registro["unidad"] is None
+    assert registro["concentracion_valor"] is None
+    assert registro["concentracion_unidad"] is None
+    assert registro["nro_envases"] is None
+    assert registro["observaciones"] == (
+        "Volumen: 1L=1,08kg; Masa: 1 C/U; Envases: 1 C/U"
+    )
+    assert registro["nfpa_salud"] == 3
+    assert registro["nfpa_inflamabilidad"] == 0
+    assert registro["nfpa_reactividad"] == 1
     assert registro["nfpa_especifico"] == "OX"
 
 
@@ -287,8 +437,9 @@ def test_numeros_enteros_se_leen_como_texto_mostrado() -> None:
 
     registros, _ = extraer_sustancias(filas, "Estantes", MAPA_ESTANTES, PRIMERA_FILA)
 
-    assert registros[0]["volumen"] == "500"
-    assert registros[0]["nfpa_salud"] == "2"
+    assert registros[0]["cantidad"] == 500.0
+    assert registros[0]["unidad"] == "ml"
+    assert registros[0]["nfpa_salud"] == 2
 
 
 def test_zona_desconocida_es_un_error() -> None:
@@ -319,6 +470,173 @@ def test_resultado_carga_neutro_e_inmutable() -> None:
         resultado.valido = False  # type: ignore[misc]
 
 
+@pytest.mark.parametrize(
+    ("texto", "origen", "esperado"),
+    [
+        ("2", "ml", (2.0, "ml")),
+        ("2,5 ml", "ml", (2.5, "ml")),
+        ("3 L", "ml", (3.0, "L")),
+        ("4 µL", "ml", (4.0, "µL")),
+        ("5", "g", (5.0, "g")),
+        ("6 kg", "g", (6.0, "kg")),
+        ("7 mg", "g", (7.0, "mg")),
+    ],
+)
+def test_parsear_cantidad_unidades_admitidas_y_origen(
+    texto: str, origen: str, esperado: tuple[float, str]
+) -> None:
+    assert parsear_cantidad(texto, origen) == esperado
+
+
+@pytest.mark.parametrize(
+    ("texto", "esperado"),
+    [
+        ("2,5 %", (2.5, "%")),
+        ("1 M", (1.0, "M")),
+        ("2 mM", (2.0, "mM")),
+        ("3 µM", (3.0, "µM")),
+        ("3 μM", (3.0, "µM")),
+        ("3 uM", (3.0, "µM")),
+        ("4 N", (4.0, "N")),
+        ("5 mg/mL", (5.0, "mg/mL")),
+        ("6 X", (6.0, "X")),
+        ("Puro", (None, "Puro")),
+    ],
+)
+def test_parsear_concentracion_unidades_y_aliases(
+    texto: str, esperado: tuple[float | None, str]
+) -> None:
+    assert parsear_concentracion(texto) == esperado
+
+
+@pytest.mark.parametrize("texto", ["+2 mM", "-2 mM", "2 000 mM", "2 mg/L", "1,2.3 M"])
+def test_parsear_concentracion_rechaza_valores_no_simples(texto: str) -> None:
+    assert parsear_concentracion(texto) is None
+
+
+@pytest.mark.parametrize(
+    ("texto", "esperado"),
+    [("0", 0), ("42", 42), (" 002 ", 2)],
+)
+def test_parsear_envases_acepta_digitos_ascii(texto: str, esperado: int) -> None:
+    assert parsear_envases(texto) == esperado
+
+
+@pytest.mark.parametrize("texto", [None, "", " ", "+2", "-2", "2.0", "1e3", "٢"])
+def test_parsear_envases_rechaza_fuera_de_digitos_ascii(texto: str | None) -> None:
+    assert parsear_envases(texto) is None
+
+
+def test_extraer_sustancias_parsea_y_conserva_rechazos_normalizados() -> None:
+    filas = [
+        _fila(
+            MAPA_ESTANTES,
+            {
+                "ubicacion": "Estante 1",
+                "nombre": "Reactivo",
+                "volumen": "2,5 ml",
+                "masa": "  equivalencia\xa0especial,  ",
+                "concentracion": "  1:2\xa0mM,  ",
+                "nro_envases": "٢",
+                "observaciones": "nota  previa",
+            },
+        )
+    ]
+
+    registros, _ = extraer_sustancias(filas, "Estantes", MAPA_ESTANTES, PRIMERA_FILA)
+
+    registro = registros[0]
+    assert registro["cantidad"] == 2.5
+    assert registro["unidad"] == "ml"
+    assert registro["concentracion_valor"] is None
+    assert registro["concentracion_unidad"] is None
+    assert registro["nro_envases"] is None
+    assert registro["observaciones"] == (
+        "nota previa; Masa: equivalencia especial; "
+        "Concentración: 1:2 mM; Envases: ٢"
+    )
+
+
+@pytest.mark.parametrize("nivel", range(5))
+def test_extraer_nfpa_acepta_niveles_enteros_de_cero_a_cuatro(nivel: int) -> None:
+    assert extraer_nfpa(str(nivel)) == (nivel, None)
+
+
+@pytest.mark.parametrize(
+    ("texto", "esperado"),
+    [
+        ("2 o 3", (3, None)),
+        ("2-3", (3, None)),
+        ("2/3", (3, None)),
+        ("2 a 3", (3, None)),
+        ("2-3 Corrosivo; Reactivo", (3, "Corrosivo; Reactivo")),
+        ("Corrosivo 2, reactivo 3", (3, "Corrosivo 2, reactivo")),
+        ("1, 3, 2", (3, "12")),
+        ("3, 3", (3, None)),
+        ("3, Corrosivo, 3", (3, "Corrosivo")),
+        ("3,, Corrosivo;; 3", (3, "Corrosivo")),
+        ("3,,, Corrosivo;;; 3", (3, "Corrosivo")),
+        ("!3?", (3, "!?")),
+        ("5", (None, "5")),
+        ("texto sin nivel", (None, "texto sin nivel")),
+        ("  ", (None, None)),
+    ],
+)
+def test_extraer_nfpa_candidatos_y_residuo_unico(
+    texto: str, esperado: tuple[int | None, str | None]
+) -> None:
+    assert extraer_nfpa(texto) == esperado
+
+
+def test_extraer_sustancias_guarda_niveles_nfpa_y_orden_de_descripciones() -> None:
+    fila = _fila(
+        MAPA_ESTANTES,
+        {
+            "ubicacion": "Estante 1",
+            "nombre": "Reactivo",
+            "observaciones": "nota previa",
+            "nfpa_salud": "3, Corrosivo, 3",
+            "nfpa_inflamabilidad": "Corrosivo 2, reactivo 3",
+            "nfpa_reactividad": "2-3 Reactivo",
+        },
+    )
+
+    registros, _ = extraer_sustancias([fila], "Estantes", MAPA_ESTANTES, PRIMERA_FILA)
+
+    registro = registros[0]
+    assert (registro["nfpa_salud"], registro["nfpa_inflamabilidad"], registro["nfpa_reactividad"]) == (
+        3,
+        3,
+        3,
+    )
+    assert registro["nfpa_especifico"] == "Corrosivo"
+    assert registro["observaciones"] == (
+        "nota previa; NFPA inflamabilidad: Corrosivo 2, reactivo; "
+        "NFPA reactividad: Reactivo"
+    )
+
+
+def test_extraer_nfpa_no_sobrescribe_especifico_y_omite_celda_vacia() -> None:
+    fila = _fila(
+        MAPA_ESTANTES,
+        {
+            "ubicacion": "Estante 1",
+            "nombre": "Reactivo",
+            "nfpa_especifico": "Oxidante",
+            "nfpa_salud": "Corrosivo 2",
+        },
+    )
+
+    registros, _ = extraer_sustancias([fila], "Estantes", MAPA_ESTANTES, PRIMERA_FILA)
+
+    registro = registros[0]
+    assert registro["nfpa_salud"] == 2
+    assert registro["nfpa_inflamabilidad"] is None
+    assert registro["nfpa_reactividad"] is None
+    assert registro["nfpa_especifico"] == "Oxidante"
+    assert registro["observaciones"] == "NFPA salud: Corrosivo"
+
+
 def test_libro_real_extrae_los_tres_tipos_de_zona() -> None:
     """Solo lectura: extrae las tres hojas de sustancias del libro del laboratorio."""
     libro = leer_libro(RUTA_LIBRO_REAL)
@@ -342,3 +660,172 @@ def test_libro_real_extrae_los_tres_tipos_de_zona() -> None:
             assert all(registro["ubicacion"] == "Mesón 3 central" for registro in registros)
         else:
             assert all(registro["ubicacion"] for registro in registros)
+
+
+@pytest.mark.parametrize(
+    ("estado", "cantidad_esperada", "unidad_esperada", "secundaria"),
+    [
+        ("Sólido", 4.0, "g", "Volumen secundario: 3 ml"),
+        ("Líquido", 3.0, "ml", "Masa secundaria: 4 g"),
+        ("Otros", 3.0, "ml", "Masa secundaria: 4 g"),
+        (None, 3.0, "ml", "Masa secundaria: 4 g"),
+        ("Sólido/Líquido", 3.0, "ml", "Masa secundaria: 4 g; Sólido/Líquido"),
+        ("Líquido y Sólido", 3.0, "ml", "Masa secundaria: 4 g; Líquido y Sólido"),
+        ("Gaseoso", 3.0, "ml", "Masa secundaria: 4 g; Gaseoso"),
+    ],
+)
+def test_prioridad_volumen_masa_segun_estado_fisico(
+    estado: str | None,
+    cantidad_esperada: float,
+    unidad_esperada: str,
+    secundaria: str,
+) -> None:
+    valores: dict[str, object] = {
+        "ubicacion": "Estante 1",
+        "nombre": "Reactivo",
+        "volumen": "3 ml",
+        "masa": "4 g",
+    }
+    if estado is not None:
+        valores["estado_fisico"] = estado
+    registro = extraer_sustancias(
+        [_fila(MAPA_ESTANTES, valores)], "Estantes", MAPA_ESTANTES, PRIMERA_FILA
+    )[0][0]
+
+    assert registro["cantidad"] == cantidad_esperada
+    assert registro["unidad"] == unidad_esperada
+    assert registro["observaciones"] == secundaria
+
+
+@pytest.mark.parametrize(
+    ("origen", "esperado", "observacion"),
+    [
+        ("Sólido", "Sólido", None),
+        ("sÓLIDO", "Sólido", None),
+        ("Líquido", "Líquido", None),
+        ("LÍQUIDO", "Líquido", None),
+        ("Otros", "Otros", None),
+        ("Sólido/Líquido", "Otros", "Sólido/Líquido"),
+        ("Líquido/Sólido", "Otros", "Líquido/Sólido"),
+        ("Sólido y líquido", "Otros", "Sólido y líquido"),
+        ("líquido Y SÓLIDO", "Otros", "líquido Y SÓLIDO"),
+        ("gel", "Otros", "gel"),
+        ("semi  sólido", "Otros", "semi sólido"),
+        ("gaseoso", "Otros", "gaseoso"),
+        ("estado raro", "Otros", "estado raro"),
+        ("  ", None, None),
+    ],
+)
+def test_estado_fisico_canonico_y_conservacion_del_origen(
+    origen: str,
+    esperado: str | None,
+    observacion: str | None,
+) -> None:
+    registro = extraer_sustancias(
+        [
+            _fila(
+                MAPA_ESTANTES,
+                {"ubicacion": "Estante 1", "nombre": "Reactivo", "estado_fisico": origen},
+            )
+        ],
+        "Estantes",
+        MAPA_ESTANTES,
+        PRIMERA_FILA,
+    )[0][0]
+
+    assert registro["estado_fisico"] == esperado
+    assert registro["observaciones"] == observacion
+
+
+def test_observaciones_se_ordenan_con_secundaria_nfpa_y_estado_fisico() -> None:
+    fila = _fila(
+        MAPA_ESTANTES,
+        {
+            "ubicacion": "Estante 1",
+            "nombre": "Reactivo",
+            "estado_fisico": "  Sólido/Líquido  ",
+            "volumen": "2 ml",
+            "masa": "3 g",
+            "concentracion": "razón especial",
+            "nro_envases": "+2",
+            "nfpa_especifico": "Oxidante",
+            "nfpa_salud": "2 corrosivo",
+            "nfpa_inflamabilidad": "3 inflamable",
+            "nfpa_reactividad": "1 reactivo",
+            "observaciones": "nota  previa",
+        },
+    )
+
+    registro = extraer_sustancias([fila], "Estantes", MAPA_ESTANTES, PRIMERA_FILA)[0][0]
+
+    assert registro["cantidad"] == 2.0
+    assert registro["unidad"] == "ml"
+    assert registro["observaciones"] == (
+        "nota previa; Concentración: razón especial; Masa secundaria: 3 g; Envases: +2; "
+        "NFPA salud: corrosivo; NFPA inflamabilidad: inflamable; "
+        "NFPA reactividad: reactivo; Sólido/Líquido"
+    )
+
+
+def test_observaciones_ponen_volumen_y_masa_no_numericos_antes_del_resto() -> None:
+    fila = _fila(
+        MAPA_ESTANTES,
+        {
+            "ubicacion": "Estante 1",
+            "nombre": "Reactivo",
+            "estado_fisico": "Líquido",
+            "volumen": "equivalencia de volumen",
+            "masa": "equivalencia de masa",
+            "concentracion": "rango libre",
+            "nro_envases": "no definido",
+            "nfpa_especifico": "Oxidante",
+            "nfpa_salud": "2 corrosivo",
+            "nfpa_inflamabilidad": "3 inflamable",
+            "nfpa_reactividad": "1 reactivo",
+            "observaciones": "nota  previa",
+        },
+    )
+
+    registro = extraer_sustancias([fila], "Estantes", MAPA_ESTANTES, PRIMERA_FILA)[0][0]
+
+    assert registro["cantidad"] is None
+    assert registro["unidad"] is None
+    assert registro["observaciones"] == (
+        "nota previa; Volumen: equivalencia de volumen; Masa: equivalencia de masa; "
+        "Concentración: rango libre; Envases: no definido; NFPA salud: corrosivo; "
+        "NFPA inflamabilidad: inflamable; NFPA reactividad: reactivo"
+    )
+
+
+@pytest.mark.parametrize(
+    ("volumen", "masa", "cantidad", "unidad", "observaciones"),
+    [
+        ("2 ml", "texto masa", 2.0, "ml", "Masa: texto masa"),
+        ("texto volumen", "3 g", 3.0, "g", "Volumen: texto volumen"),
+    ],
+)
+def test_selecciona_el_unico_valor_numerico_y_conserva_el_otro(
+    volumen: str, masa: str, cantidad: float, unidad: str, observaciones: str
+) -> None:
+    registro = extraer_sustancias(
+        [
+            _fila(
+                MAPA_ESTANTES,
+                {
+                    "ubicacion": "Estante 1",
+                    "nombre": "Reactivo",
+                    "estado_fisico": "semisólido",
+                    "volumen": volumen,
+                    "masa": masa,
+                },
+            )
+        ],
+        "Estantes",
+        MAPA_ESTANTES,
+        PRIMERA_FILA,
+    )[0][0]
+
+    assert registro["cantidad"] == cantidad
+    assert registro["unidad"] == unidad
+    assert registro["estado_fisico"] == "Otros"
+    assert registro["observaciones"] == f"{observaciones}; semisólido"

@@ -122,3 +122,226 @@ def test_fabrica_sesiones_usa_el_motor_indicado(tmp_path: Path) -> None:
 def test_init_db_no_falla_sobre_una_bd_vacia(tmp_path: Path) -> None:
     """`init_db` funciona sobre una base de datos recién creada (crea las tablas de T2)."""
     init_db(tmp_path / "inventario.db")
+
+
+def _crear_bd_heredada(ruta: Path) -> None:
+    """Construye el esquema heredado inspeccionado sin usar la metadata ORM actual."""
+    import sqlite3
+
+    with sqlite3.connect(ruta) as conexion:
+        conexion.executescript(
+            """
+            CREATE TABLE reactivo (
+                id INTEGER NOT NULL PRIMARY KEY,
+                zona VARCHAR NOT NULL,
+                ubicacion VARCHAR,
+                categoria VARCHAR,
+                nombre VARCHAR NOT NULL,
+                marca VARCHAR,
+                formula VARCHAR,
+                etiqueta VARCHAR,
+                estado_fisico VARCHAR,
+                concentracion VARCHAR,
+                recipiente VARCHAR,
+                observaciones VARCHAR,
+                volumen VARCHAR,
+                masa VARCHAR,
+                nro_envases VARCHAR,
+                nfpa_salud VARCHAR,
+                nfpa_inflamabilidad VARCHAR,
+                nfpa_reactividad VARCHAR,
+                nfpa_especifico VARCHAR
+            );
+            CREATE TABLE material_bibliografico (
+                id INTEGER NOT NULL PRIMARY KEY,
+                titulo VARCHAR NOT NULL,
+                autor VARCHAR,
+                categoria VARCHAR,
+                codigo VARCHAR,
+                estado_prestamo VARCHAR NOT NULL
+            );
+            INSERT INTO reactivo (zona, nombre, volumen) VALUES ('Estantes', 'Reactivo heredado', '1L=1,08kg');
+            INSERT INTO material_bibliografico (titulo, estado_prestamo)
+                VALUES ('Libro heredado', 'disponible');
+            """
+        )
+
+
+def _esquema_tabla(conexion, tabla: str) -> list[tuple[str, str, int, int]]:
+    filas = conexion.execute(text(f"PRAGMA table_info({tabla})")).all()
+    return [(fila[1], fila[2], fila[3], fila[5]) for fila in filas]
+
+
+def _esquema_bibliografico_esperado() -> list[tuple[str, str, int, int]]:
+    return [
+        ("id", "INTEGER", 1, 1),
+        ("titulo", "VARCHAR", 1, 0),
+        ("autor", "VARCHAR", 0, 0),
+        ("categoria", "VARCHAR", 0, 0),
+        ("codigo", "VARCHAR", 0, 0),
+        ("estado_prestamo", "VARCHAR", 1, 0),
+    ]
+
+
+def _esquema_reactivo_objetivo_esperado() -> list[tuple[str, str, int, int]]:
+    return [
+        ("id", "INTEGER", 1, 1),
+        ("zona", "VARCHAR", 1, 0),
+        ("ubicacion", "VARCHAR", 0, 0),
+        ("categoria", "VARCHAR", 0, 0),
+        ("nombre", "VARCHAR", 1, 0),
+        ("marca", "VARCHAR", 0, 0),
+        ("formula", "VARCHAR", 0, 0),
+        ("etiqueta", "VARCHAR", 0, 0),
+        ("estado_fisico", "VARCHAR", 0, 0),
+        ("cantidad", "DOUBLE", 0, 0),
+        ("unidad", "VARCHAR", 0, 0),
+        ("concentracion_valor", "DOUBLE", 0, 0),
+        ("concentracion_unidad", "VARCHAR", 0, 0),
+        ("recipiente", "VARCHAR", 0, 0),
+        ("observaciones", "VARCHAR", 0, 0),
+        ("nro_envases", "INTEGER", 0, 0),
+        ("nfpa_salud", "INTEGER", 0, 0),
+        ("nfpa_inflamabilidad", "INTEGER", 0, 0),
+        ("nfpa_reactividad", "INTEGER", 0, 0),
+        ("nfpa_especifico", "VARCHAR", 0, 0),
+    ]
+
+
+def test_reinicio_explicito_aplica_esquema_objetivo_y_descarta_filas(tmp_path: Path) -> None:
+    from inventario_ibe.db import reiniciar_esquema
+
+    ruta = tmp_path / "heredada.db"
+    _crear_bd_heredada(ruta)
+    motor = crear_motor(ruta)
+    try:
+        with motor.connect() as conexion:
+            esquema_bibliografico_antes = _esquema_tabla(conexion, "material_bibliografico")
+            assert esquema_bibliografico_antes == _esquema_bibliografico_esperado()
+
+        reiniciar_esquema(ruta)
+
+        with motor.connect() as conexion:
+            assert _esquema_tabla(conexion, "reactivo") == _esquema_reactivo_objetivo_esperado()
+            assert _esquema_tabla(conexion, "material_bibliografico") == esquema_bibliografico_antes
+            assert conexion.execute(text("SELECT COUNT(*) FROM reactivo")).scalar_one() == 0
+            assert conexion.execute(text("SELECT COUNT(*) FROM material_bibliografico")).scalar_one() == 0
+            assert conexion.execute(text("PRAGMA journal_mode")).scalar_one().lower() == "wal"
+    finally:
+        motor.dispose()
+
+
+def test_reinicio_rechaza_esquema_inesperado_sin_modificarlo(tmp_path: Path) -> None:
+    import pytest
+    import sqlite3
+
+    from inventario_ibe.db import reiniciar_esquema
+
+    ruta = tmp_path / "inesperada.db"
+    _crear_bd_heredada(ruta)
+    with sqlite3.connect(ruta) as conexion:
+        conexion.execute("ALTER TABLE reactivo ADD COLUMN columna_sorpresa TEXT")
+        conexion.commit()
+    motor = crear_motor(ruta)
+    try:
+        with motor.connect() as conexion:
+            esquema_antes = _esquema_tabla(conexion, "reactivo")
+            filas_reactivo_antes = conexion.execute(text("SELECT * FROM reactivo")).all()
+            filas_bibliograficas_antes = conexion.execute(
+                text("SELECT * FROM material_bibliografico")
+            ).all()
+
+        with pytest.raises(RuntimeError, match="esquema heredado inesperado"):
+            reiniciar_esquema(ruta)
+
+        with motor.connect() as conexion:
+            assert _esquema_tabla(conexion, "reactivo") == esquema_antes
+            assert conexion.execute(text("SELECT * FROM reactivo")).all() == filas_reactivo_antes
+            assert conexion.execute(
+                text("SELECT * FROM material_bibliografico")
+            ).all() == filas_bibliograficas_antes
+    finally:
+        motor.dispose()
+
+
+def test_reinicio_propaga_fallo_y_revierte_operacion(tmp_path: Path, monkeypatch) -> None:
+    import pytest
+
+    from inventario_ibe import models
+    from inventario_ibe.db import reiniciar_esquema
+
+    ruta = tmp_path / "fallo.db"
+    _crear_bd_heredada(ruta)
+    motor = crear_motor(ruta)
+    crear_tabla_objetivo = models.Reactivo.__table__.create
+
+    def fallar_creacion(*args, **kwargs):
+        raise OSError("fallo simulado al crear Reactivo")
+
+    monkeypatch.setattr(models.Reactivo.__table__, "create", fallar_creacion)
+    try:
+        with pytest.raises(OSError, match="fallo simulado"):
+            reiniciar_esquema(ruta)
+
+        with motor.connect() as conexion:
+            assert _esquema_tabla(conexion, "reactivo") == [
+                ("id", "INTEGER", 1, 1),
+                ("zona", "VARCHAR", 1, 0),
+                ("ubicacion", "VARCHAR", 0, 0),
+                ("categoria", "VARCHAR", 0, 0),
+                ("nombre", "VARCHAR", 1, 0),
+                ("marca", "VARCHAR", 0, 0),
+                ("formula", "VARCHAR", 0, 0),
+                ("etiqueta", "VARCHAR", 0, 0),
+                ("estado_fisico", "VARCHAR", 0, 0),
+                ("concentracion", "VARCHAR", 0, 0),
+                ("recipiente", "VARCHAR", 0, 0),
+                ("observaciones", "VARCHAR", 0, 0),
+                ("volumen", "VARCHAR", 0, 0),
+                ("masa", "VARCHAR", 0, 0),
+                ("nro_envases", "VARCHAR", 0, 0),
+                ("nfpa_salud", "VARCHAR", 0, 0),
+                ("nfpa_inflamabilidad", "VARCHAR", 0, 0),
+                ("nfpa_reactividad", "VARCHAR", 0, 0),
+                ("nfpa_especifico", "VARCHAR", 0, 0),
+            ]
+            assert conexion.execute(text("SELECT COUNT(*) FROM reactivo")).scalar_one() == 1
+            assert conexion.execute(
+                text("SELECT COUNT(*) FROM material_bibliografico")
+            ).scalar_one() == 1
+    finally:
+        monkeypatch.setattr(models.Reactivo.__table__, "create", crear_tabla_objetivo)
+        motor.dispose()
+
+
+def test_reinicio_no_importa_ni_abre_fuentes_excel(tmp_path: Path, monkeypatch) -> None:
+    import builtins
+    import importlib
+
+    from inventario_ibe.db import reiniciar_esquema
+
+    ruta = tmp_path / "sin_excel.db"
+    _crear_bd_heredada(ruta)
+    importaciones = importlib.import_module
+    importaciones_prohibidas: list[str] = []
+
+    def vigilar_importacion(nombre: str, *args, **kwargs):
+        if nombre.startswith(("openpyxl", "pandas", "inventario_ibe.ingesta", "scripts.seed_excel")):
+            importaciones_prohibidas.append(nombre)
+            raise AssertionError(f"No se debe importar {nombre}")
+        return importaciones(nombre, *args, **kwargs)
+
+    aperturas_excel: list[str] = []
+    apertura_original = builtins.open
+
+    def vigilar_apertura(archivo, *args, **kwargs):
+        if str(archivo).lower().endswith(".xlsx"):
+            aperturas_excel.append(str(archivo))
+            raise AssertionError(f"No se debe abrir un Excel: {archivo}")
+        return apertura_original(archivo, *args, **kwargs)
+
+    monkeypatch.setattr("inventario_ibe.db.importlib.import_module", vigilar_importacion)
+    monkeypatch.setattr(builtins, "open", vigilar_apertura)
+    reiniciar_esquema(ruta)
+    assert importaciones_prohibidas == []
+    assert aperturas_excel == []

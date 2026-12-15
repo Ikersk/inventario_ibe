@@ -1,106 +1,51 @@
 # Tareas — Spec 001: Persistencia y carga inicial del inventario
 
-Plan: `specs/001-carga-inicial-inventario/plan.md`. Una tarea por sesión, tests primero,
-`uv run pytest` en verde antes de marcar. Código y mensajes en español.
+Plan: `specs/001-carga-inicial-inventario/plan.md`. La versión revisada de este plan y tareas está aprobada. Cada tarea tiene un límite de 20–30 minutos y debe terminar con `uv run pytest` completo en verde. Las pruebas dirigidas son adicionales. Si una tarea no cabe en ese tiempo o deja la suite roja, detenerse: no marcarla hecha ni iniciar la siguiente, y proponer una división/revisión. No tocar `data/inventario.db` antes de T10.
 
-- [x] **T1. Base ejecutable: paquete, motor SQLite en WAL y `pytest` verde.**
-  Archivos: `inventario_ibe/db.py`, `tests/test_db.py`, `tests/__init__.py` (si hace falta).
-  Crea `engine()` con `PRAGMA journal_mode=WAL`, `SessionLocal`, `init_db()` y una ruta de
-  BD parametrizable; deja la suite arrancando en verde con un test trivial.
-  RF: ninguno directo (soporte de RNF-2 y RNF-5).
-  - Hecho cuando: `uv run pytest` pasa y un test comprueba que `PRAGMA journal_mode`
-    devuelve `wal` sobre una BD en `tmp_path`.
+Estado al cierre: T1–T10 completadas. La suite local final pasó con 288 tests y @reviewer aprobó RF-1…RF-26. El usuario reportó en verde la prueba de integración en Raspberry Pi para RNF-1/RNF-2. T10 reinició la BD; después, con autorización explícita separada, se ejecutó el seed. La BD actual contiene 493 reactivos y 79 bibliográficos; el Excel original sigue intacto.
 
-- [x] **T2. Modelos `Reactivo` y `MaterialBibliografico`.**
-  Archivos: `inventario_ibe/models.py`, `tests/test_models.py`.
-  SQLAlchemy 2.0 declarativo y tipado: `zona` y `nombre` obligatorios; cantidades, NFPA y
-  textos opcionales como `str | None`; `estado_prestamo` obligatorio con valor canónico
-  `disponible`.
-  RF: RF-3, RF-5 (campos y tipos).
-  - Hecho cuando: se guarda y relee un reactivo con `volumen="1L=1,08kg"` y
-    `nfpa_salud="2 o 3"` conservando el texto, y un libro con `estado_prestamo` por defecto
-    `disponible`; todo con `str`, nunca `float`.
+- [x] **T1. Alinear documentos de reglas con los tipos aprobados por la spec (20–30 min).** RF-7, RF-21, RF-22.
+  Archivos: `docs/constitution.md`, `AGENTS.md`. Tarea completada: documentos alineados con tipos estructurados y conservación de valores descriptivos/rechazados.
+  - Hecho cuando: completado; `uv run pytest` pasó (153 pruebas) y no hubo cambios de BD.
 
-- [x] **T3. Texto mostrado y normalización de espacios.**
-  Archivos: `inventario_ibe/ingesta/__init__.py`, `inventario_ibe/ingesta/texto.py`,
-  `tests/test_texto.py`.
-  Funciones puras `texto_mostrado`, `formato_general`, `decimales_del_formato`,
-  `normalizar_espacios`, `clave_texto`, `texto_normalizado`.
-  RF: RF-7, RF-8.
-  - Hecho cuando: `texto_mostrado(500.0, "General") == "500"`, `2.0 → "2"`, `0.0 → "0"`,
-    `2015.0 → "2015"`, `0.98 → "0.98"`, `"\xa060 mL" → "60 mL"`, `None → None`, un
-    `number_format` `"0.00"` no redondea y los espacios internos no se tocan.
+- [x] **T2. Cerrar la migración del modelo objetivo y devolver la suite a verde (20–30 min).** RF-3, RF-7, RF-21, RF-22, RF-23.
+  Archivos: `inventario_ibe/models.py`, `tests/test_models.py`, `tests/test_integracion_excel.py`. Partir del cambio parcial que ya existe, inspeccionarlo y completarlo; `MaterialBibliografico` conserva su esquema. Adaptar la prueba de integración para que no acceda a las columnas heredadas ausentes y compruebe por ahora conteos, campos compartidos, persistencia/reapertura y reproducibilidad. No añadir alias ni columnas transitorias al modelo; tampoco usar `getattr` para ocultar columnas ausentes. La aserción integral de fidelidad de campos nuevos se restablece en T9, una vez migrados ingesta y persistencia. Las pruebas unitarias de extracción que aún prueban el contrato heredado se migrarán con sus correspondientes tareas posteriores.
+  - Hecho cuando: tipos, nulabilidad, columnas y round-trip del modelo objetivo están cubiertos en SQLite temporal; la integración ya no dereferencia `Reactivo.volumen`/`masa`/`concentracion`; pasan `uv run pytest tests/test_models.py tests/test_integracion_excel.py` y luego `uv run pytest`; no se toca BD real.
+  - Cierre: `models.py` define el esquema objetivo y mantiene `MaterialBibliografico`; `test_models.py` cubre tipos, nulabilidad y round-trip; `test_integracion_excel.py` verifica conteos, campos compartidos, reapertura y reproducibilidad, dejando la fidelidad completa para T9. Resultado final: `uv run pytest` — **154 passed**. BD real intacta.
 
-- [x] **T4. Lectura del libro, resolución de hojas y cabeceras.**
-  Archivos: `inventario_ibe/ingesta/excel.py`, `tests/test_excel.py`,
-  `tests/conftest.py` (constructores de `.xlsx` sintéticos en `tmp_path`).
-  `Celda`, `LibroCrudo`, `leer_libro` (OpenPyXL, `data_only=True`), `resolver_hojas`,
-  `unir_cabeceras`, `mapa_columnas` con alias sin acentos.
-  RF: RF-1, RF-2, RF-20.
-  - Hecho cuando: un libro con hoja `'Estantes '` se resuelve a `Estantes`; una hoja
-    desconocida se ignora y se informa; la cabecera de dos filas produce el mapa completo
-    (incluida `Fórmula` y las cuatro columnas NFPA); la cabecera de una fila de Biblioteca
-    produce su mapa; un libro sin columna `Nombre` (o `Libro`) se detecta como inválido.
+- [x] **T3. Implementar y probar el reinicio explícito solo en una BD temporal heredada (20–30 min).** RF-3, RF-7, RF-21, RF-22; RNF-5.
+  Depende de T2 porque la fixture debe contrastarse con el modelo objetivo. Archivos: `inventario_ibe/db.py`, `tests/test_db.py`. La política aprobada es descartar todas las filas de ambas tablas, aplicar el esquema objetivo de `Reactivo`, conservar sin cambios el esquema de `MaterialBibliografico`, dejar ambas tablas vacías y no recargar el Excel. Definir un mecanismo explícito, distinto de la inicialización ordinaria y del seed; la fixture debe describir de forma independiente el esquema heredado inspeccionado y contener filas de prueba en ambas tablas. Revisar el estado SQLite/WAL antes de elegir la técnica; no presuponer que `create_all()` altera tablas existentes ni introducir dependencias sin aprobación.
+  - Hecho cuando: en SQLite temporal se verifica esquema objetivo de `Reactivo`, esquema bibliográfico sin cambios, cero filas, no acceso/lectura del Excel, rechazo sin cambios ante esquema inesperado y que un fallo no se informe como éxito; pasan `uv run pytest tests/test_db.py` y `uv run pytest`; la BD real permanece intacta.
+  - Cierre: `reiniciar_esquema(ruta)` aplica el cambio bajo `BEGIN IMMEDIATE`, valida esquema heredado exacto y revierte al fallar; pruebas dirigidas: 13 passed; suite completa: 158 passed. `data/inventario.db` no se abrió ni modificó.
 
-- [x] **T5. Extracción de reactivos: zonas, Mesón 3 y ubicación heredada.**
-  Archivos: `inventario_ibe/ingesta/limpieza.py`, `tests/test_limpieza.py`.
-  `Aviso`, `ResultadoCarga`, `extraer_sustancias` con una pasada por hoja; Mesón sin
-  herencia y con clasificación como categoría.
-  RF: RF-3, RF-4, RF-6, RF-17.
-  - Hecho cuando: 12 filas solo-ubicación fijan la ubicación de las siguientes; una primera
-    fila sin ubicación deja el registro sin ubicación más aviso; Mesón 3 guarda
-    `zona == "Mesón 3 central" == ubicacion` y `categoria` desde la columna A; una fila sin
-    nombre con datos genera aviso y no registro; `recipiente` solo aparece en Nevera.
+- [x] **T4. Migrar parseo de texto, cantidades, concentración y envases (20–30 min).** RF-3, RF-7, RF-8, RF-21.
+  Archivos: `inventario_ibe/ingesta/texto.py`, `inventario_ibe/ingesta/limpieza.py`, `tests/test_texto.py`, `tests/test_limpieza.py`. Empezar por pruebas de los casos cubiertos en esta tarea y pasar gradualmente del contrato heredado a `cantidad`/`unidad`, `concentracion_valor`/`concentracion_unidad` y `nro_envases`. Cubrir unidades admitidas, unidad de origen, decimales punto/coma, exponentes, signos iniciales y separadores de miles rechazados, `Puro`, variantes µM y dígitos ASCII; conservar rechazos en observaciones según RF-7/RF-8. Mantener verde la integración transitoria de T2.
+  - Hecho cuando: las pruebas dirigidas verifican ejemplos aceptados/rechazados y conservación del texto; pasan `uv run pytest tests/test_texto.py tests/test_limpieza.py` y `uv run pytest` completa.
+  - Cierre: gramática numérica, parseo estructurado de cantidades/concentración/envases y conservación RF-8 de rechazos implementados. Dirigidas: **118 passed**; suite completa: **209 passed**. Hashes del Excel original y `data/inventario.db` iguales antes y después.
 
-- [x] **T6. Biblioteca, categoría canónica y estado de préstamo.**
-  Archivos: `inventario_ibe/ingesta/limpieza.py` (mismo módulo), `tests/test_biblioteca.py`.
-  `extraer_biblioteca` y `canonizar_categorias` (variante más frecuente, desempate por
-  primera aparición).
-  RF: RF-5, RF-9.
-  - Hecho cuando: la columna de préstamos (`"Sí"`, fecha, vacía) se ignora y todos quedan
-    `disponible`; tres variantes de categoría colapsan en una sola; dos categorías
-    distintas nunca comparten `clave_texto`; la ausencia de la columna de préstamos no
-    impide la carga.
+- [x] **T5. Migrar extracción NFPA y limpieza de candidatos/residuos (20–30 min).** RF-3, RF-7, RF-8, RF-22.
+  Archivos: `inventario_ibe/ingesta/limpieza.py`, `tests/test_limpieza.py`. Probar niveles 0–4, rangos, máximo y desempate, representante, eliminación de candidatos repetidos del máximo, residuo único, destino en `nfpa_especifico`/observaciones y celdas vacías. Emitir niveles como enteros del modelo; conservar descripción y signos según la regla exacta de RF-22. Ajustar expectativas heredadas en las mismas pruebas que migran su resultado.
+  - Hecho cuando: se verifican rangos `2 o 3`, `2-3`, `2/3`, `2 a 3`, múltiples candidatos, empates, `3, 3` sin residuo y separadores repetidos con residuo `Corrosivo`; pasan `uv run pytest tests/test_limpieza.py` y `uv run pytest` completa.
 
-- [x] **T7. Validación, duplicados y abortos.**
-  Archivos: `inventario_ibe/ingesta/validacion.py`,
-  `inventario_ibe/ingesta/limpieza.py` (ensamblado), `tests/test_validacion.py`.
-  `validar_estructura`, `comparar_con_referencia`, `detectar_duplicados`, ensamblado de
-  `ResultadoCarga` en `procesar_libro`.
-  RF: RF-13, RF-14, RF-15, RF-16.
-  - Hecho cuando: un libro con datos y totales distintos resulta `valido=True` con un aviso
-    por hoja con encontrados frente a referencia; un libro solo con encabezados resulta
-    `valido=False` con causa y sin registros; tres filas duplicadas producen tres avisos
-    (uno por fila) y se conservan todas; los conteos por zona y total son correctos.
+- [x] **T6. Integrar selección de cantidad, estado físico y composición base de observaciones (20–30 min).** RF-3, RF-4, RF-6, RF-7, RF-8, RF-17, RF-21, RF-23.
+  Archivos: `inventario_ibe/ingesta/limpieza.py`, `tests/test_limpieza.py`. Seleccionar masa solo para `Sólido` y volumen para `Líquido`, `Otros` o estado ausente; normalizar estados combinados/no reconocidos a `Otros`; conservar el texto de origen exigido. Componer observación previa y fragmentos RF-7 en el orden establecido, seguidos por el texto de estado físico. Integrar los campos objetivo en registros de salida y actualizar las pruebas de extracción, conservando el manejo de ubicación, filas y zonas.
+  - Hecho cuando: casos unitarios verifican prioridad, los tres estados canónicos, combinaciones, valores no reconocidos/vacíos y concatenación exacta sin fragmentos vacíos; pasan `uv run pytest tests/test_limpieza.py` y `uv run pytest` completa.
+  - Cierre: `limpieza.py` integra la prioridad volumen/masa por estado, canoniza y conserva los estados que deben remitirse a observaciones, y añade el origen físico después de los fragmentos RF-7. Dirigidas: **96 passed**; suite completa: **256 passed**.
 
-- [x] **T8. Persistencia atómica, idempotencia y lectura concurrente.**
-  Archivos: `inventario_ibe/persistencia.py`, `tests/test_persistencia.py`.
-  `reemplazar_inventario` en una sola transacción (`DELETE` + `INSERT` en el mismo
-  `engine.begin()`), `contar_inventario`, `hash_archivo`.
-  RF: RF-10, RF-11, RF-12; RNF-5.
-  - Hecho cuando: dos cargas seguidas dan los mismos registros y valores sin duplicados; un
-    fallo forzado durante la inserción deja intacto el inventario previo; una lectura
-    lanzada durante la transacción devuelve el inventario anterior completo; tras cerrar y
-    reabrir el motor los datos siguen ahí.
+- [x] **T7. Migrar normalizaciones de Biblioteca, marca/etiqueta, recipiente y catálogos abiertos (20–30 min).** RF-5, RF-8, RF-9, RF-24, RF-25, RF-26.
+  Archivos: `inventario_ibe/ingesta/limpieza.py`, `tests/test_limpieza.py`, `tests/test_biblioteca.py`. Aplicar equivalencias de marca, etiqueta, categorías y recipiente; mantener valores previos cuando corresponde, dejar los valores no enumerados como texto abierto y añadir los detalles de recipiente indicados al final de las observaciones, después de RF-7 y RF-23. Migrar expectativas heredadas afectadas en los mismos tests.
+  - Hecho cuando: se verifican casos con marca previa/vacía, texto residual, categorías abiertas y detalles exactos de recipientes en orden; pasan `uv run pytest tests/test_limpieza.py tests/test_biblioteca.py` y `uv run pytest` completa.
 
-- [x] **T9. Informe en consola y comando `scripts/seed_excel.py`.**
-  Archivos: `inventario_ibe/ingesta/informe.py`, `scripts/seed_excel.py`,
-  `tests/test_informe.py`, `tests/test_cli.py`.
-  `construir_informe` (texto español con conteos, referencia, avisos, causa e integridad) y
-  CLI con `--ruta`, `--bd`, códigos de salida 0/1/2/3 y hash antes/después.
-  RF: RF-13, RF-14, RF-18, RF-19.
-  - Hecho cuando: ejecutar el comando sobre un libro sintético imprime el informe, devuelve
-    0 y no altera el hash; un libro inválido devuelve 1 y el mensaje de aborto; un fallo de
-    argumentos devuelve 2; el informe lista hoja y número de fila de cada aviso.
+- [x] **T8. Migrar persistencia al contrato final y validar reemplazo transaccional (20–30 min).** RF-3, RF-7, RF-10, RF-11, RF-12, RF-21, RF-22; RNF-5.
+  Depende de T2–T7 y de las pruebas temporales de T3. Archivos: `inventario_ibe/persistencia.py`, `tests/test_persistencia.py`, `tests/test_db.py` solo si hace falta ampliar WAL. Actualizar fixtures a las claves/tipos del modelo final; eliminar `_fila` antes de insertar y conservar sustitución total atómica. No reimplementar el reinicio heredado de T3 ni tocar BD real.
+  - Hecho cuando: SQLite temporal prueba repetición, reemplazo de registros anteriores, rollback ante fallo, lectura concurrente del snapshot previo, persistencia/reapertura de cantidad, concentración, envases y NFPA; pasan `uv run pytest tests/test_persistencia.py tests/test_db.py` y `uv run pytest` completa.
+  - Cierre: fixtures heredadas actualizadas al contrato final; comprobado round-trip tras reapertura de cantidades/unidades, concentración/unidad, envases y niveles NFPA, junto con reemplazo, rollback y snapshot concurrente. La función de persistencia ya descartaba `_fila` y admitía claves del modelo final, así que no requirió cambio de implementación. Dirigidas: **20 passed**; suite completa: **279 passed**. BD real intacta.
 
-- [x] **T10. Integración con el Excel real, mediciones y matriz de trazabilidad.**
-  Archivos: `tests/test_integracion_excel.py`, `tests/test_trazabilidad.py`.
-  Carga real en una BD `tmp_path` (sin tocar el `.xlsx`), medición de tiempo y memoria, y
-  registro RF → pruebas que falla si falta cobertura de algún RF.
-  RF: RF-1 a RF-20 (extremo a extremo); RNF-1, RNF-2, RNF-3, RNF-7; criterio 16.
-  - Hecho cuando: `uv run pytest` pasa con 493 reactivos (198/263/32) y 79 bibliográficos;
-    ≥5 cantidades y ≥5 valores NFPA se recuperan carácter a carácter; todos los registros
-    de Estantes y Nevera tienen ubicación; el `sha256` del libro es idéntico antes y
-    después; la carga tarda < 60 s, el pico de memoria adicional es < 300 MB y la BD ocupa
-    < 20 MB; el test de trazabilidad exige al menos una prueba existente para cada RF-1 a
-    RF-20.
+- [x] **T9. Restituir integración completa, trazabilidad y límites operativos (20–30 min).** RF-1 a RF-26; RNF-1 a RNF-7.
+  Depende de T4–T8. Archivos: `tests/test_integracion_excel.py`, `tests/test_trazabilidad.py` y pruebas específicas existentes que falten. Usar libro original solo en lectura y SQLite temporal; reemplazar las aserciones transitorias de T2 por verificaciones completas de todos los campos finales, conteos, transformación/conservación, hash, persistencia y repetibilidad. Actualizar matriz de RF-1 a RF-26.
+  - Hecho cuando: pruebas comprueban 493 reactivos (198/263/32), 79 bibliográficos, campos estructurados y texto según spec, hash inalterado, tiempo <60 s, memoria adicional <300 MB, BD <20 MB, informes en español y al menos una prueba por RF; pasan `uv run pytest tests/test_integracion_excel.py tests/test_trazabilidad.py` y `uv run pytest` completa. No se toca BD real.
+
+- [x] **T10. Ejecutar el reinicio controlado de `data/inventario.db` (20–30 min, tarea destructiva).** RF-3, RF-7, RF-21, RF-22; RNF-5.
+  Bloqueada hasta completar T3, T8 y T9 con sus pruebas temporales verdes y obtener una aprobación adicional expresa del usuario posterior a esos resultados; la aprobación de esta revisión de plan no basta. Ejecutar exclusivamente sobre la ruta resuelta exacta `data/inventario.db`; antes de escribir, comprobar ruta, esquema heredado esperado y ausencia de uso por la aplicación. Ante cualquier discrepancia, no modificar nada y detenerse. No ejecutar `seed_excel.py`, ni leer/importar Excel, ni eliminar manualmente el archivo SQLite o sidecars. No iniciar si las comprobaciones y operación no caben en 20–30 minutos: detenerse y solicitar una división aprobada.
+  - Hecho cuando: se verifica esquema objetivo de `Reactivo`, esquema sin cambios de `MaterialBibliografico`, cero filas en ambas tablas y modo WAL; `uv run pytest` continúa verde. No se recarga el inventario; se informa el resultado y cualquier discrepancia sin improvisar recuperación.
+  - Cierre: guardas de ruta exacta, ausencia de symlinks, esquema heredado exacto y ausencia de procesos/descriptores de la aplicación verificadas; `reiniciar_esquema()` completó sin error. Al terminar el reinicio, esquema objetivo y esquema bibliográfico preservado, conteos 0/0, WAL activo; `uv run pytest` — **279 passed**. No hubo seed ni carga del Excel durante el reinicio. Después, con autorización explícita separada, se ejecutó `uv run python scripts/seed_excel.py`: la BD actual quedó con 493 reactivos y 79 bibliográficos. La prueba de integración de la suite leyó el Excel original en solo lectura y persistió únicamente en una BD temporal; el archivo original no se modificó.

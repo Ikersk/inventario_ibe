@@ -64,11 +64,16 @@ def construir_informe(
         lineas.append("  Ninguno.")
 
     if resultado.causa_aborto:
+        estado_inventario = (
+            "La sustitución atómica se completó, pero no se pudieron verificar los conteos guardados."
+            if resultado.inventario_modificado
+            else "El inventario anterior no se ha modificado."
+        )
         lineas.extend(
             (
                 "",
                 f"Causa: {resultado.causa_aborto}",
-                "El inventario anterior no se ha modificado.",
+                estado_inventario,
             )
         )
 

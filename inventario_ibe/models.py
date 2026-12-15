@@ -1,10 +1,9 @@
 """Modelos declarativos del inventario (SQLAlchemy 2.0 tipado).
 
-Las cantidades (`volumen`, `masa`, `nro_envases`) y los riesgos NFPA 704 se
-guardan **siempre como texto** (`str | None`). El libro del laboratorio mezcla
-números y expresiones (`"1L=1,08kg"`, `"1 C/U"`, `"500"`, `"0.5L"`, `"2 o 3"`),
-y conservar la representación literal es un requisito de negocio (RF-7), no un
-descuido de tipos: por eso no se usan `float`, `int` ni `Numeric`.
+Las cantidades y concentraciones numéricas se almacenan en campos float con sus
+unidades; el número de envases y los niveles NFPA se almacenan como enteros.
+Los campos descriptivos conservan texto para no perder la información no
+estructurada del libro (RF-7, RF-21 y RF-22).
 
 No hay fechas, historial de préstamos, ubicación bibliográfica ni número de fila
 de origen: la spec 001 no los pide.
@@ -38,19 +37,19 @@ class Reactivo(Base):
     formula: Mapped[str | None]
     etiqueta: Mapped[str | None]
     estado_fisico: Mapped[str | None]
-    concentracion: Mapped[str | None]
+    cantidad: Mapped[float | None]
+    unidad: Mapped[str | None]
+    concentracion_valor: Mapped[float | None]
+    concentracion_unidad: Mapped[str | None]
     recipiente: Mapped[str | None]
     observaciones: Mapped[str | None]
 
-    # Cantidades: texto literal tal como lo muestra el libro (RF-7).
-    volumen: Mapped[str | None]
-    masa: Mapped[str | None]
-    nro_envases: Mapped[str | None]
+    nro_envases: Mapped[int | None]
 
-    # Riesgos NFPA 704: texto literal, igual que las cantidades (RF-7).
-    nfpa_salud: Mapped[str | None]
-    nfpa_inflamabilidad: Mapped[str | None]
-    nfpa_reactividad: Mapped[str | None]
+    # Niveles NFPA 704 estructurados; las descripciones permanecen como texto.
+    nfpa_salud: Mapped[int | None]
+    nfpa_inflamabilidad: Mapped[int | None]
+    nfpa_reactividad: Mapped[int | None]
     nfpa_especifico: Mapped[str | None]
 
 

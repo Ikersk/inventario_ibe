@@ -110,6 +110,47 @@ def test_categorias_distintas_nunca_comparten_clave() -> None:
     assert len(formas) == 5
 
 
+@pytest.mark.parametrize(
+    "valores",
+    [
+        ["Biología celular", "BIOLOGIA CELULAR", "biología   celular"],
+        ["Biología celular", " BIOLOGIA   celular ", "BIOLOGÍA CELULAR"],
+    ],
+)
+def test_variantes_de_biologia_celular_se_normalizan_a_la_forma_canonica(
+    valores: list[str],
+) -> None:
+    filas = [
+        _fila(MAPA_BIBLIOTECA, {"titulo": str(indice), "categoria": valor})
+        for indice, valor in enumerate(valores)
+    ]
+
+    registros, _ = extraer_biblioteca(filas, MAPA_BIBLIOTECA, PRIMERA_FILA)
+
+    assert {registro["categoria"] for registro in registros} == {"Biología celular"}
+
+
+@pytest.mark.parametrize(
+    ("origen", "esperado"),
+    [
+        ("Revista Cienfi", "Revista científica"),
+        ("REVISTA CIENFI", "Revista científica"),
+        ("Fisicoquimica", "Fisicoquímica"),
+        ("FISICOQUIMICA", "Fisicoquímica"),
+        ("  NUEVA   categoría  ", "Nueva categoría"),
+        ("Revista Cienfica", "Revista cienfica"),
+    ],
+)
+def test_categorias_explicitas_y_categorias_abiertas_normalizadas(
+    origen: str, esperado: str
+) -> None:
+    filas = [_fila(MAPA_BIBLIOTECA, {"titulo": "Libro", "categoria": origen})]
+
+    registros, _ = extraer_biblioteca(filas, MAPA_BIBLIOTECA, PRIMERA_FILA)
+
+    assert registros[0]["categoria"] == esperado
+
+
 def test_categoria_vacia_queda_como_none() -> None:
     filas = [_fila(MAPA_BIBLIOTECA, {"titulo": "A", "categoria": "   "})]
 

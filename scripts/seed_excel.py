@@ -87,16 +87,42 @@ def main(argumentos: Sequence[str] | None = None) -> int:
         print(construir_informe(resultado, hash_antes, hash_despues))
         return 1
 
-    # Inicializar la BD solo tras confirmar que el libro es válido y no cambió;
-    # así un aborto nunca crea ni sustituye datos del inventario.
-    init_db(opciones.bd)
-    motor = engine(opciones.bd)
-    with fabrica_sesiones(motor)() as sesion:
-        habia_inventario_previo = any(contar_inventario(sesion).values())
+    # Inicializar y consultar la BD solo tras confirmar que el libro es válido y no
+    # cambió. Los fallos técnicos se convierten en un informe legible, sin traza.
+    try:
+        init_db(opciones.bd)
+        motor = engine(opciones.bd)
+        with fabrica_sesiones(motor)() as sesion:
+            habia_inventario_previo = any(contar_inventario(sesion).values())
+    except Exception:
+        return _abortar_por_error_bd(
+            resultado,
+            "No se pudo inicializar o consultar la base de datos SQLite.",
+            hash_antes,
+            hash_despues,
+        )
 
-    reemplazar_inventario(resultado.reactivos, resultado.bibliografia, motor=motor)
-    with fabrica_sesiones(motor)() as sesion:
-        conteos_guardados = contar_inventario(sesion)
+    try:
+        reemplazar_inventario(resultado.reactivos, resultado.bibliografia, motor=motor)
+    except Exception:
+        return _abortar_por_error_bd(
+            resultado,
+            "No se pudo sustituir el inventario en SQLite; la operación atómica se revirtió.",
+            hash_antes,
+            hash_despues,
+        )
+
+    try:
+        with fabrica_sesiones(motor)() as sesion:
+            conteos_guardados = contar_inventario(sesion)
+    except Exception:
+        return _abortar_por_error_bd(
+            resultado,
+            "La sustitución atómica se completó, pero no se pudieron consultar los conteos guardados.",
+            hash_antes,
+            hash_despues,
+            inventario_modificado=True,
+        )
 
     if habia_inventario_previo and any(
         aviso.codigo == CODIGO_CONTEO_DISTINTO_REFERENCIA for aviso in resultado.avisos
@@ -117,6 +143,26 @@ def main(argumentos: Sequence[str] | None = None) -> int:
 
     print(construir_informe(resultado, hash_antes, hash_despues))
     return 0
+
+
+def _abortar_por_error_bd(
+    resultado: ResultadoCarga,
+    causa: str,
+    hash_antes: str | None,
+    hash_despues: str | None,
+    *,
+    inventario_modificado: bool = False,
+) -> int:
+    """Emite un informe español de fallo de BD sin exponer errores técnicos crudos."""
+    resultado = replace(
+        resultado,
+        valido=False,
+        causa_aborto=causa,
+        conteos={},
+        inventario_modificado=inventario_modificado,
+    )
+    print(construir_informe(resultado, hash_antes, hash_despues))
+    return 1
 
 
 def _hash_seguro(ruta: Path) -> str | None:
