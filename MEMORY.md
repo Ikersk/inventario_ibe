@@ -3,36 +3,25 @@
 Memoria del proyecto entre sesiones. Máximo ~50 líneas; mantener solo estado y decisiones útiles.
 
 ## Estado actual
-- Spec 001 cerrada: T1–T10 completadas. Revisión final @reviewer: **APROBADO**, RF-1…RF-26.
-- `uv run pytest` local: **288 passed**. El usuario reporta `uv run pytest tests/test_integracion_excel.py -q` verde en Raspberry Pi, con asserts de RNF-1 (<60 s) y RNF-2 (<300 MB) satisfechos; el agente no ejecutó esa prueba en Pi de forma independiente.
-- T9 verificó integración completa, conteos 493/79, persistencia/reapertura/repetibilidad y trazabilidad RF-1…RF-26. No hay defectos de código adicionales.
-- Correcciones de revisión: RF-8 normaliza todos los textos y capitaliza solo la primera letra de nombre/ubicación; RF-17 examina columnas reconocidas y excluye ubicación heredada/préstamos; RF-18 maneja fallos de BD sin traza ni falso éxito; XML malformado aborta con informe español y causa concreta, sin modificar inventario previo.
-- T10 completó el reinicio de `/home/ikers/workspace/projects/inventario_ibe/data/inventario.db`: esquema objetivo (`Reactivo` actualizado, `MaterialBibliografico` conservado) y WAL activo. Después, con autorización explícita del usuario, se ejecutó exitosamente `uv run python scripts/seed_excel.py`; la BD ya no está vacía.
-- La carga autorizada registró 493 reactivos (198 Estantes, 263 Nevera, 32 Mesón 3 central) y 79 bibliográficos; emitió 69 avisos, incluidos duplicados esperados y la fila Nevera 234 sin nombre pero con otros datos. Excel original intacto (SHA-256 `1618286eff75a6b585524dc86a038c9cb01d154900317fa912dca78cf8f12c39`).
-- T4 implementa parseo estructurado de cantidades, concentración y envases, conservando rechazos normalizados en observaciones. T5 extrae niveles NFPA enteros 0–4 y conserva el residuo descriptivo en `nfpa_especifico` o en observaciones.
-- T6 selecciona masa si ambos valores son numéricos y el estado es `Sólido`; para `Líquido`, `Otros` o estado ausente prevalece volumen. Estado físico solo queda `Sólido`, `Líquido`, `Otros` o ausente; el origen no canónico se conserva.
-- T7 normaliza categorías de Biblioteca: `Biología celular` ignora tildes/case/espacios; `Revista Cienfi` → `Revista científica`; `Fisicoquimica` → `Fisicoquímica`; categorías nuevas siguen abiertas y normalizadas.
-- T7 unifica marcas SIGMA/Sigma → `Sigma`, J.T.Baker/J.T. Baker → `J.T. Baker`, Riedel de Haën/Riedel-de-Haën → `Riedel-de-Haën`. `Marca:` en etiqueta no distingue mayúsculas; se extrae respetando si ya existe marca y se conserva el texto residual según RF-25.
-- T7 canoniza recipientes: Viales → Vial; Tubo de ensayo → Tubo; Toper de plástico y Recipiente de plástico blanco/cuadrado → Recipiente plástico; Botella grande/Botella de plástico → Botella; Frasco de compota de vidrio → Frasco. Los detalles aprobados se conservan en observaciones; los demás valores quedan abiertos.
-- Orden aprobado de observaciones: texto previo; fragmentos RF-7 (Volumen, Masa, Concentración, cantidad secundaria, Envases, NFPA salud, inflamabilidad y reactividad); origen de estado físico; detalles de recipiente al final. Separador `; `; omitir ausentes.
+- Spec 001 cerrada (T1–T10, RF-1…RF-26, revisión @reviewer aprobada).
+- Spec 002 cerrada: T1–T10, `implementada`; revisión `APROBADO CON OBSERVACIONES` corregida.
+- Spec 003 (modo claro/oscuro y selector): **T1–T10 completadas** y spec marcada como `implementada`; revisión final de @reviewer: **APROBADO CON OBSERVACIONES** (sin bloqueantes, ajustes documentales aplicados). `uv run pytest -q`: **590 passed** (583 previas + 5 de `tests/test_trazabilidad_003.py` + 2 de correcciones en `tests/test_tema.py`); `uv run reflex compile` OK. Evidencia `E-TEMA-01`…`E-TEMA-10` en `specs/003-modo-claro-oscuro/validacion-chrome-devtools.md` con 39 capturas; observaciones no bloqueantes pendientes de aceptación del usuario.
+- BD real en solo lectura (`mode=ro`, sin escrituras): 493 reactivos (Estantes 198, Nevera 263, Mesón 3 central 32), 79 bibliográficos, 10 categorías. Excel intacto (SHA-256 `1618286eff75a6b585524dc86a038c9cb01d154900317fa912dca78cf8f12c39`).
+- Validación de interfaz con Chrome real vía CDP; MCP `chrome-devtools` no operativo. Limitaciones: móvil emulado `mobile=false`; rendimiento medido en WSL2 + Chrome headless, no en Raspberry Pi 4 física.
 
 ## Decisiones importantes
-- Modelos SQLAlchemy declarativos, no `rx.Model`; pruebas y sesiones temporales independientes del arranque de la app.
-- SQLite WAL y reemplazo total atómico (`DELETE` + `INSERT` en `engine.begin()`); inicialización ordinaria no reinicia ni borra datos.
-- 493/79 son referencias, no límites: si difieren, avisar y cargar si hay registros válidos.
-- `estado_prestamo` canónico `disponible`; ignorar la columna de préstamos del Excel.
-- Campos objetivo: cantidad/concentración `float | None`, unidades `str | None`, envases `int | None`, NFPA `int | None` (0–4); descripciones se conservan como texto.
-- La ingesta no importa modelos/DB/persistencia. `_fila` identifica filas reales para avisos y se excluye antes de insertar. T8 probó en SQLite temporal persistencia final, reemplazo atómico, idempotencia, rollback, snapshot concurrente y reapertura; `persistencia.py` no necesitó cambios.
-- La carga es solo por consola; libro original siempre de solo lectura.
-- T3 añade `reiniciar_esquema(ruta)`, probado únicamente en SQLite temporal; valida esquema heredado, descarta filas de ambas tablas, reemplaza el esquema de `Reactivo`, conserva el bibliográfico y revierte ante fallo; mantiene WAL y no lee ni recarga Excel.
+- Stack: Python 3.13, Reflex 0.12, SQLite WAL, SQLAlchemy 2.0 declarativo (sin `rx.Model`), `uv`; sin Docker; Excel de solo lectura; 493/79 son referencias.
+- Spec 002: lógica pura en `inventario_ibe/consulta/*`; estado `EstadoConsulta` en `estado.py`; componentes reutilizables aislados; `cargar_inventario` recarga ambas secciones; portales Radix tokenizados.
+- Spec 003: `inventario_ibe/tema.py` puro sin `rx`; 29 tokens claro/oscuro (slate oscuro), NFPA fijo + neutros de ausencia adaptables; `variables_css()` en `:root`/`html.dark`; `script_tema_inicial()` en `<head>` vía `rx.App(head_components=[style, script])` (después de precarga de Reflex y antes de React), sanea `localStorage["theme"]` y tolera almacenamiento bloqueado.
+- Selector propio `radiogroup`/`radio` con `rx.color_mode`/`set_color_mode`, roving tabindex, flechas/Enter/Espacio, dos señales visuales y `role=status`; `layout.py` con placa de logos clara solo en `html.dark`; `estado.py` sin cambios para tema; ficha modal `rx.dialog` de Radix Themes.
 
 ## Aprendizajes y errores a evitar
-- Filas solo-ubicación (12 Estantes, 1 Nevera) fijan herencia sin aviso; en la carga autorizada, Nevera 234 produjo un aviso por no tener nombre pese a contener otros datos.
-- Biblioteca: 79 registros; `Préstamos` vacía; 13 categorías crudas → 11 canónicas. Duplicados reales se conservan y se avisan.
-- Recortar nombres de hojas y encabezados; las hojas del libro original tienen espacios finales.
-- No usar `pandas.read_excel(dtype=str)`: pierde formato numérico. Usar OpenPyXL (`data_only=True`) y `texto_mostrado`.
-- Excel no distingue `500` de `500.0`; OpenPyXL devuelve `int` cuando es entero.
-- Context7 no verificó documentación de la técnica de reinicio: rechazó la autenticación. La operación y su rollback sí se validaron localmente con pruebas SQLite temporales.
+- `custom_attrs` con eventos en `rx.el.*`: usar `rx.Var(_js_expr="(event) => { ... }")`, no `EventSpec`; `.strip()` sobre Var numérica requiere `String(...)`; no usar `style=rx.cond(...)` completo con diccionarios; `rx.foreach` anidado exige tipos anotados.
+- Leer SQLite WAL con `mode=ro` puede tocar `-shm`; nunca hacer `commit` desde consulta. Para rendimiento usar `--env prod` (single-port), no `--env preview`.
+- `rx.theme(appearance=...)` no aplica en Reflex 0.12; los portales Radix se estilizan explícitamente con `var(--tema-..., reserva)`.
+- Spec 003/T8–T9: la precarga de Reflex deja la clase cruda de `localStorage["theme"]` inválido en `<html>` si no se retira; el shorthand CSS `border` anula `border-color`; el fallback de logo necesita texto oscuro en la placa clara de `html.dark`; el `✓` del selector debe ir absoluto y el texto `nowrap`; el cambio de tema es solo cliente (sin BD/red).
+- Fallo solo de escritura de `localStorage`: envolver `Storage.prototype.setItem` (idempotente, `try/catch`) y enmascarar a `"system"` la lectura de un `"theme"` inválido en `Storage.prototype.getItem` para evitar el `console.error` del proveedor React de Reflex cuando el saneo no puede persistir.
+- `scripts/seed_excel.py` reemplaza tablas y exige autorización explícita; los assets y el Excel original nunca se modifican.
 
 ## Próximo paso
-- Iniciar la spec 002 de interfaz de consulta, búsqueda y filtros del inventario. La spec 001 está cerrada y la BD contiene 493 reactivos y 79 registros bibliográficos; cualquier recarga futura que reemplace la BD requiere autorización explícita.
+- Spec 003 cerrada; pendientes de aceptación del usuario las observaciones no bloqueantes: validación visual en navegador de inventario vacío/fallo de BD y, si se exige, medición física en Raspberry Pi 4. Cualquier recarga de la BD que reemplace registros requiere autorización explícita.
