@@ -1,0 +1,88 @@
+"""Componentes visuales reutilizables de la aplicación.
+
+`marca`, `nfpa_badge` y `data_table_shell` pueden reutilizarse sin arrastrar la
+lógica del inventario del laboratorio (RF-43). `kpi` y `filtros` agrupan los
+controles de la consulta y reciben datos y handlers primitivos.
+"""
+
+from __future__ import annotations
+
+from inventario_ibe.components.data_table_shell import ColumnaTabla, data_table_shell
+from inventario_ibe.components.ficha_detalle import ESTILOS_FICHA, ficha_detalle
+from inventario_ibe.components.filtros import (
+    ESTILOS_FILTROS,
+    barra_busqueda,
+    boton_limpiar_filtros,
+    interruptor_riesgo_alto,
+    interruptor_solo_stock_bajo,
+    selector_ubicacion,
+)
+from inventario_ibe.components.alerta_stock import (
+    ESTILOS_ALERTA_STOCK,
+    alerta_stock,
+)
+from inventario_ibe.components.descuento import ESTILOS_DESCUENTO, descuento
+from inventario_ibe.components.dialogo_confirmacion import (
+    ESTILOS_DIALOGO_CONFIRMACION,
+    dialogo_confirmacion,
+)
+from inventario_ibe.components.extensible_select import (
+    ESTILOS_EXTENSIBLE_SELECT,
+    extensible_select,
+)
+from inventario_ibe.components.formulario import (
+    ESTILOS_FORMULARIO,
+    formulario_biblioteca,
+    formulario_reactivo,
+)
+from inventario_ibe.components.historial import ESTILOS_HISTORIAL, historial
+from inventario_ibe.components.importar import ESTILOS_IMPORTAR, importar
+from inventario_ibe.components.kpi import ESTILOS_KPI, tarjeta_kpi
+from inventario_ibe.components.marca import marca
+from inventario_ibe.components.nfpa_badge import nfpa_badge
+from inventario_ibe.components.selector_responsable import (
+    ESTILOS_SELECTOR_RESPONSABLE,
+    selector_responsable,
+)
+from inventario_ibe.components.selector_tema import (
+    ESTILOS_SELECTOR_TEMA,
+    fijar_modo,
+    selector_tema,
+)
+
+__all__ = [
+    "ColumnaTabla",
+    "ESTILOS_ALERTA_STOCK",
+    "ESTILOS_DESCUENTO",
+    "ESTILOS_DIALOGO_CONFIRMACION",
+    "ESTILOS_EXTENSIBLE_SELECT",
+    "ESTILOS_FICHA",
+    "ESTILOS_FILTROS",
+    "ESTILOS_FORMULARIO",
+    "ESTILOS_HISTORIAL",
+    "ESTILOS_IMPORTAR",
+    "ESTILOS_KPI",
+    "ESTILOS_SELECTOR_RESPONSABLE",
+    "ESTILOS_SELECTOR_TEMA",
+    "alerta_stock",
+    "barra_busqueda",
+    "boton_limpiar_filtros",
+    "data_table_shell",
+    "descuento",
+    "dialogo_confirmacion",
+    "extensible_select",
+    "ficha_detalle",
+    "fijar_modo",
+    "formulario_biblioteca",
+    "formulario_reactivo",
+    "historial",
+    "importar",
+    "interruptor_riesgo_alto",
+    "interruptor_solo_stock_bajo",
+    "marca",
+    "nfpa_badge",
+    "selector_responsable",
+    "selector_tema",
+    "selector_ubicacion",
+    "tarjeta_kpi",
+]

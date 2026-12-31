@@ -1,0 +1,395 @@
+"""Controles de búsqueda y filtros combinados (RF-13, RF-14, RF-19 a RF-25).
+
+Componentes desacoplados del inventario: reciben valores y handlers por
+argumento. La búsqueda usa el debounce nativo de `rx.input` (250 ms, por debajo
+del límite de 300 ms), el selector de ubicación se construye con el API de bajo
+nivel de `rx.select` para agrupar las opciones por zona con etiquetas propias y
+el interruptor de riesgo alto usa `rx.switch` con su estado `aria-checked`.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import reflex as rx
+
+#: Tiempo de debounce en milisegundos para la búsqueda en tiempo real (RNF-2).
+DEBOUNCE_MS = 250
+
+# Tokens de la paleta de tema con reserva clara (RF-19, RF-20, RF-21).
+_TEMA_TEXTO_PRINCIPAL = "var(--tema-texto-principal, #111827)"
+_TEMA_TEXTO_SECUNDARIO = "var(--tema-texto-secundario, #4B5563)"
+_TEMA_TEXTO_ATENUADO = "var(--tema-texto-atenuado, #6B7280)"
+_TEMA_TEXTO_SOBRE_ACENTO = "var(--tema-texto-sobre-acento, #FFFFFF)"
+_TEMA_ACENTO = "var(--tema-acento, #1D4ED8)"
+_TEMA_ACENTO_FUERTE = "var(--tema-acento-fuerte, #1E3A8A)"
+_TEMA_ACENTO_SUAVE = "var(--tema-acento-suave, #DBEAFE)"
+_TEMA_SUPERFICIE = "var(--tema-superficie, #FFFFFF)"
+_TEMA_PORTAL_FONDO = "var(--tema-portal-fondo, #FFFFFF)"
+_TEMA_BORDE_FUERTE = "var(--tema-borde-fuerte, #6B7280)"
+_TEMA_ANILLO_FOCO = "var(--tema-anillo-foco, #1D4ED8)"
+
+#: Reglas de foco, contraste, placeholder y portal para filtros (RNF-2, RNF-4).
+ESTILOS_FILTROS = """
+.filtro-boton:focus-visible,
+.filtro-select-trigger:focus-visible {
+  outline: 2px solid var(--tema-anillo-foco, #1D4ED8);
+  outline-offset: 2px;
+}
+.filtro-busqueda:focus-visible {
+  outline: 2px solid var(--tema-anillo-foco, #1D4ED8);
+  outline-offset: 2px;
+}
+.filtro-busqueda::placeholder,
+.filtro-busqueda input::placeholder,
+.filtro-busqueda .rt-TextFieldInput::placeholder {
+  color: var(--tema-texto-atenuado, #6B7280);
+  opacity: 1;
+}
+.filtro-switch.rt-SwitchRoot::before {
+  background-color: var(--tema-borde-fuerte, #6B7280) !important;
+  background-image: none !important;
+}
+.filtro-switch.rt-SwitchRoot[data-state="checked"]::before {
+  background-color: var(--tema-acento, #1D4ED8) !important;
+}
+.filtro-switch.rt-SwitchRoot:where(:focus-visible)::before {
+  outline: 2px solid var(--tema-anillo-foco, #1D4ED8);
+  outline-offset: 2px;
+}
+.filtro-switch .rt-SwitchThumb {
+  background-color: var(--tema-superficie, #FFFFFF) !important;
+}
+.filtro-select-content {
+  background-color: var(--tema-portal-fondo, #FFFFFF) !important;
+  color: var(--tema-texto-principal, #111827) !important;
+  border: 1px solid var(--tema-borde-fuerte, #6B7280);
+  box-shadow: 0 10px 24px color-mix(in srgb, var(--tema-texto-principal, #111827) 16%, transparent);
+}
+.filtro-select-content .rt-SelectItem {
+  color: var(--tema-texto-principal, #111827) !important;
+}
+.filtro-select-content .rt-SelectItem[data-highlighted] {
+  background-color: var(--tema-acento-suave, #DBEAFE) !important;
+  color: var(--tema-acento-fuerte, #1E3A8A) !important;
+}
+.filtro-select-content .rt-SelectItem[data-state="checked"] {
+  color: var(--tema-acento-fuerte, #1E3A8A) !important;
+  font-weight: 600;
+}
+.filtro-select-content .rt-SelectLabel {
+  background-color: var(--tema-portal-fondo, #FFFFFF) !important;
+  color: var(--tema-texto-secundario, #4B5563) !important;
+}
+.filtro-select-content .rt-SelectItemIndicator {
+  color: var(--tema-acento, #1D4ED8) !important;
+}
+"""
+
+
+def _elegir(condicion: Any, verdadero: Any, falso: Any) -> Any:
+    if isinstance(condicion, rx.Var):
+        return rx.cond(condicion, verdadero, falso)
+    return verdadero if bool(condicion) else falso
+
+
+def barra_busqueda(
+    valor: Any,
+    on_change: Any,
+    *,
+    etiqueta: str,
+    placeholder: str,
+    id_input: str,
+) -> rx.Component:
+    """Campo de búsqueda en tiempo real con debounce de 250 ms (RF-19, RF-21).
+
+    Args:
+        valor: Valor actual del campo (normalmente una `Var` del estado).
+        on_change: Handler que recibe el texto de búsqueda.
+        etiqueta: Texto visible y nombre accesible del campo.
+        placeholder: Texto de ayuda dentro del campo.
+        id_input: Identificador HTML para asociar la etiqueta.
+    """
+    return rx.el.div(
+        rx.el.label(
+            etiqueta,
+            html_for=id_input,
+            style={
+                "color": _TEMA_TEXTO_PRINCIPAL,
+                "font_size": "0.875rem",
+                "font_weight": "600",
+            },
+        ),
+        rx.input(
+            id=id_input,
+            value=valor,
+            on_change=on_change,
+            placeholder=placeholder,
+            debounce_timeout=DEBOUNCE_MS,
+            auto_complete="off",
+            class_name="filtro-busqueda",
+            custom_attrs={"aria-label": etiqueta},
+            style={
+                "width": "100%",
+                "max_width": "100%",
+                "min_width": "0",
+                "min_height": "2.75rem",
+                "border": f"1px solid {_TEMA_BORDE_FUERTE}",
+                "border_radius": "8px",
+                "box_sizing": "border-box",
+                "font_size": "0.9375rem",
+                "color": _TEMA_TEXTO_PRINCIPAL,
+                "background_color": _TEMA_SUPERFICIE,
+            },
+        ),
+        style={
+            "display": "flex",
+            "flex_direction": "column",
+            "gap": "0.35rem",
+            "width": "100%",
+            "max_width": "34rem",
+            "min_width": "0",
+            "overflow_wrap": "anywhere",
+        },
+    )
+
+
+def _opcion_ubicacion(opcion: Any) -> rx.Component:
+    """Opción individual de ubicación con su etiqueta visible (RF-14)."""
+    return rx.select.item(
+        opcion["etiqueta"],
+        value=opcion["ubicacion"],
+    )
+
+
+def _grupo_ubicacion(grupo: Any) -> rx.Component:
+    """Grupo de ubicaciones bajo el nombre de su zona (RF-14)."""
+    return rx.select.group(
+        rx.select.label(
+            grupo["zona"],
+            style={
+                "color": _TEMA_TEXTO_SECUNDARIO,
+                "font_size": "0.75rem",
+                "font_weight": "700",
+            },
+        ),
+        rx.foreach(grupo["ubicaciones"], _opcion_ubicacion),
+    )
+
+
+def selector_ubicacion(
+    grupos: Any,
+    valor: Any,
+    on_change: Any,
+    *,
+    valor_todas: str = "__todas__",
+    etiqueta: str = "Ubicación",
+    placeholder: str = "Todas las ubicaciones",
+    id_select: str = "filtro-ubicacion",
+) -> rx.Component:
+    """Selector único de ubicación agrupado por zona (RF-13, RF-14).
+
+    Args:
+        grupos: Lista de grupos `{zona, ubicaciones: [{ubicacion, etiqueta}]}`.
+        valor: `Var` de cadena con la ubicación seleccionada.
+        on_change: Handler que recibe la ubicación seleccionada.
+        valor_todas: Valor centinela de la opción sin filtro; Radix Select no
+            admite valores de opción vacíos.
+        etiqueta: Texto visible y nombre accesible del selector.
+        placeholder: Texto de la opción sin filtro.
+        id_select: Identificador HTML para asociar la etiqueta.
+    """
+    return rx.el.div(
+        rx.el.label(
+            etiqueta,
+            html_for=id_select,
+            style={
+                "color": _TEMA_TEXTO_PRINCIPAL,
+                "font_size": "0.875rem",
+                "font_weight": "600",
+            },
+        ),
+        rx.select.root(
+            rx.select.trigger(
+                id=id_select,
+                placeholder=placeholder,
+                class_name="filtro-select-trigger",
+                custom_attrs={"aria-label": etiqueta},
+                style={
+                    "width": "100%",
+                    "min_width": "0",
+                    "min_height": "2.75rem",
+                    "border": f"1px solid {_TEMA_BORDE_FUERTE}",
+                    "border_radius": "8px",
+                    "padding": "0 0.75rem",
+                    "box_sizing": "border-box",
+                    "font_size": "0.875rem",
+                    "color": _TEMA_TEXTO_PRINCIPAL,
+                    "background_color": _TEMA_PORTAL_FONDO,
+                },
+            ),
+            rx.select.content(
+                rx.select.item(placeholder, value=valor_todas),
+                rx.foreach(grupos, _grupo_ubicacion),
+                position="popper",
+                class_name="filtro-select-content",
+            ),
+            value=valor,
+            on_change=on_change,
+            style={
+                "width": "100%",
+                "max_width": "100%",
+                "min_width": "0",
+            },
+        ),
+        style={
+            "display": "flex",
+            "flex_direction": "column",
+            "gap": "0.35rem",
+            "width": "100%",
+            "min_width": "0",
+            "overflow_wrap": "anywhere",
+        },
+    )
+
+
+def interruptor_riesgo_alto(
+    activo: Any,
+    on_change: Any,
+    *,
+    etiqueta: str = "Riesgo alto NFPA 704",
+    id_switch: str = "filtro-riesgo-alto",
+) -> rx.Component:
+    """Interruptor «Riesgo alto NFPA 704» con `aria-checked` (RF-22, RNF-4).
+
+    Args:
+        activo: Booleano o `Var` con el estado del filtro.
+        on_change: Handler que recibe el nuevo estado booleano.
+        etiqueta: Texto visible del interruptor.
+        id_switch: Identificador HTML para asociar la etiqueta.
+    """
+    aria_checked = _elegir(activo, "true", "false")
+    return rx.el.div(
+        rx.switch(
+            id=id_switch,
+            checked=activo,
+            on_change=on_change,
+            class_name="filtro-switch",
+            custom_attrs={
+                "aria-label": etiqueta,
+                "aria-checked": aria_checked,
+            },
+            style={
+                "min_width": "2.75rem",
+                "min_height": "2.75rem",
+                "flex_shrink": 0,
+                "cursor": "pointer",
+            },
+        ),
+        rx.el.label(
+            etiqueta,
+            html_for=id_switch,
+            style={
+                "color": _TEMA_TEXTO_PRINCIPAL,
+                "font_size": "0.875rem",
+                "font_weight": "600",
+                "min_width": "0",
+                "overflow_wrap": "anywhere",
+                "cursor": "pointer",
+            },
+        ),
+        style={
+            "display": "flex",
+            "align_items": "center",
+            "gap": "0.5rem",
+            "width": "100%",
+            "min_width": "0",
+            "min_height": "2.75rem",
+            "overflow_wrap": "anywhere",
+        },
+    )
+
+
+def interruptor_solo_stock_bajo(
+    activo: Any,
+    on_change: Any,
+    *,
+    etiqueta: str = "Solo stock bajo",
+    id_switch: str = "filtro-solo-stock-bajo",
+) -> rx.Component:
+    """Interruptor «Solo stock bajo» con `aria-checked` (RF-26, RNF-4).
+
+    Args:
+        activo: Booleano o `Var` con el estado del filtro.
+        on_change: Handler que recibe el nuevo estado booleano.
+        etiqueta: Texto visible del interruptor.
+        id_switch: Identificador HTML para asociar la etiqueta.
+    """
+    aria_checked = _elegir(activo, "true", "false")
+    return rx.el.div(
+        rx.switch(
+            id=id_switch,
+            checked=activo,
+            on_change=on_change,
+            class_name="filtro-switch",
+            custom_attrs={
+                "aria-label": etiqueta,
+                "aria-checked": aria_checked,
+            },
+            style={
+                "min_width": "2.75rem",
+                "min_height": "2.75rem",
+                "flex_shrink": 0,
+                "cursor": "pointer",
+            },
+        ),
+        rx.el.label(
+            etiqueta,
+            html_for=id_switch,
+            style={
+                "color": _TEMA_TEXTO_PRINCIPAL,
+                "font_size": "0.875rem",
+                "font_weight": "600",
+                "min_width": "0",
+                "overflow_wrap": "anywhere",
+                "cursor": "pointer",
+            },
+        ),
+        style={
+            "display": "flex",
+            "align_items": "center",
+            "gap": "0.5rem",
+            "width": "100%",
+            "min_width": "0",
+            "min_height": "2.75rem",
+            "overflow_wrap": "anywhere",
+        },
+    )
+
+
+def boton_limpiar_filtros(
+    on_click: Any,
+    *,
+    etiqueta: str = "Limpiar filtros",
+) -> rx.Component:
+    """Botón para restablecer todos los filtros de una sección (RF-25)."""
+    return rx.el.button(
+        etiqueta,
+        type="button",
+        class_name="filtro-boton",
+        on_click=on_click,
+        style={
+            "min_height": "2.75rem",
+            "min_width": "2.75rem",
+            "padding": "0.5rem 1rem",
+            "border": f"1px solid {_TEMA_ACENTO}",
+            "border_radius": "8px",
+            "box_sizing": "border-box",
+            "background_color": _TEMA_ACENTO,
+            "color": _TEMA_TEXTO_SOBRE_ACENTO,
+            "font_family": "inherit",
+            "font_size": "0.875rem",
+            "font_weight": "600",
+            "cursor": "pointer",
+        },
+    )

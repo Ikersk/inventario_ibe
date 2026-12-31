@@ -3,36 +3,29 @@
 Memoria del proyecto entre sesiones. Máximo ~50 líneas; mantener solo estado y decisiones útiles.
 
 ## Estado actual
-- Spec 001 cerrada: T1–T10 completadas. Revisión final @reviewer: **APROBADO**, RF-1…RF-26.
-- `uv run pytest` local: **288 passed**. El usuario reporta `uv run pytest tests/test_integracion_excel.py -q` verde en Raspberry Pi, con asserts de RNF-1 (<60 s) y RNF-2 (<300 MB) satisfechos; el agente no ejecutó esa prueba en Pi de forma independiente.
-- T9 verificó integración completa, conteos 493/79, persistencia/reapertura/repetibilidad y trazabilidad RF-1…RF-26. No hay defectos de código adicionales.
-- Correcciones de revisión: RF-8 normaliza todos los textos y capitaliza solo la primera letra de nombre/ubicación; RF-17 examina columnas reconocidas y excluye ubicación heredada/préstamos; RF-18 maneja fallos de BD sin traza ni falso éxito; XML malformado aborta con informe español y causa concreta, sin modificar inventario previo.
-- T10 completó el reinicio de `/home/ikers/workspace/projects/inventario_ibe/data/inventario.db`: esquema objetivo (`Reactivo` actualizado, `MaterialBibliografico` conservado) y WAL activo. Después, con autorización explícita del usuario, se ejecutó exitosamente `uv run python scripts/seed_excel.py`; la BD ya no está vacía.
-- La carga autorizada registró 493 reactivos (198 Estantes, 263 Nevera, 32 Mesón 3 central) y 79 bibliográficos; emitió 69 avisos, incluidos duplicados esperados y la fila Nevera 234 sin nombre pero con otros datos. Excel original intacto (SHA-256 `1618286eff75a6b585524dc86a038c9cb01d154900317fa912dca78cf8f12c39`).
-- T4 implementa parseo estructurado de cantidades, concentración y envases, conservando rechazos normalizados en observaciones. T5 extrae niveles NFPA enteros 0–4 y conserva el residuo descriptivo en `nfpa_especifico` o en observaciones.
-- T6 selecciona masa si ambos valores son numéricos y el estado es `Sólido`; para `Líquido`, `Otros` o estado ausente prevalece volumen. Estado físico solo queda `Sólido`, `Líquido`, `Otros` o ausente; el origen no canónico se conserva.
-- T7 normaliza categorías de Biblioteca: `Biología celular` ignora tildes/case/espacios; `Revista Cienfi` → `Revista científica`; `Fisicoquimica` → `Fisicoquímica`; categorías nuevas siguen abiertas y normalizadas.
-- T7 unifica marcas SIGMA/Sigma → `Sigma`, J.T.Baker/J.T. Baker → `J.T. Baker`, Riedel de Haën/Riedel-de-Haën → `Riedel-de-Haën`. `Marca:` en etiqueta no distingue mayúsculas; se extrae respetando si ya existe marca y se conserva el texto residual según RF-25.
-- T7 canoniza recipientes: Viales → Vial; Tubo de ensayo → Tubo; Toper de plástico y Recipiente de plástico blanco/cuadrado → Recipiente plástico; Botella grande/Botella de plástico → Botella; Frasco de compota de vidrio → Frasco. Los detalles aprobados se conservan en observaciones; los demás valores quedan abiertos.
-- Orden aprobado de observaciones: texto previo; fragmentos RF-7 (Volumen, Masa, Concentración, cantidad secundaria, Envases, NFPA salud, inflamabilidad y reactividad); origen de estado físico; detalles de recipiente al final. Separador `; `; omitir ausentes.
+- Specs 001–003 cerradas (003: tema claro/oscuro y selector, sin observaciones pendientes).
+- Spec 004 (gestión, bitácora y Excel) **cerrada** tras validación del `@reviewer` **APROBADA** el 2026-12-31 (junto a 001–003): implementada con T1–T18 y correcciones aplicadas, incluida la medición RNF-2 con lote de 572 filas (validación 104 ms + confirmación 298 ms, pico adicional ~5,7 MB, total < 60 s); RF-1 a RF-39; `uv run pytest -q`: **836 passed**; `uv run reflex compile` OK; evidencia en `specs/004-gestion-bitacora-y-excel/` con **88 capturas** `E-BIT-*` (incluye revisión `frontend-design`, `localStorage` bloqueado y descarga en dev).
+- BD real **restaurada** (2026-12-31) tras retirar el WAL/SHM y `data/.temporales/` que dejó una ejecución de la app en el workspace: 493/79, sin `stock_minimo` ni tablas `historial_cambio`/`responsable`; Excel original intacto (SHA-256 `1618286eff75a6b585524dc86a038c9cb01d154900317fa912dca78cf8f12c39`).
+- Validación con Chrome real vía CDP (MCP `chrome-devtools` no operativo); móvil emulado `mobile=false`; rendimiento medido en WSL2+Chrome headless, no en Raspberry Pi 4 física.
 
 ## Decisiones importantes
-- Modelos SQLAlchemy declarativos, no `rx.Model`; pruebas y sesiones temporales independientes del arranque de la app.
-- SQLite WAL y reemplazo total atómico (`DELETE` + `INSERT` en `engine.begin()`); inicialización ordinaria no reinicia ni borra datos.
-- 493/79 son referencias, no límites: si difieren, avisar y cargar si hay registros válidos.
-- `estado_prestamo` canónico `disponible`; ignorar la columna de préstamos del Excel.
-- Campos objetivo: cantidad/concentración `float | None`, unidades `str | None`, envases `int | None`, NFPA `int | None` (0–4); descripciones se conservan como texto.
-- La ingesta no importa modelos/DB/persistencia. `_fila` identifica filas reales para avisos y se excluye antes de insertar. T8 probó en SQLite temporal persistencia final, reemplazo atómico, idempotencia, rollback, snapshot concurrente y reapertura; `persistencia.py` no necesitó cambios.
-- La carga es solo por consola; libro original siempre de solo lectura.
-- T3 añade `reiniciar_esquema(ruta)`, probado únicamente en SQLite temporal; valida esquema heredado, descarta filas de ambas tablas, reemplaza el esquema de `Reactivo`, conserva el bibliográfico y revierte ante fallo; mantiene WAL y no lee ni recarga Excel.
+- Stack: Python 3.13, Reflex 0.12, SQLite WAL, SQLAlchemy 2.0 declarativo (sin `rx.Model`), `uv`; sin Docker; Excel de solo lectura.
+- Spec 002: lógica pura en `consulta/*`; `EstadoConsulta` en `estado.py`; componentes aislados; portales Radix tokenizados.
+- Spec 003: `tema.py` puro con 29→35 tokens (claro/slate oscuro), NFPA fijo y neutros de ausencia adaptables; `variables_css()` en `:root`/`html.dark`; `script_tema_inicial()` en `<head>` vía `head_components`, sanea `theme`, protege `setItem` y `getItem` (try/catch devuelve `null`) ante almacenamiento bloqueado.
+- Spec 004: `models.py` (Reactivo con `stock_minimo`, HistorialCambio, Responsable), `db.py` (`migrar_esquema` con `create_all` + `ALTER TABLE` idempotente), `escritura.py` único con `commit`, `gestion/{bitacora,validacion,consumo,catalogos,alertas,exportacion,importacion,duplicados}.py` puros; UI en `estado.py`, `components/*`, `paginas/*`.
+- T1–T18: CRUD y descuento con responsable obligatorio y bitácora transaccional; catálogos abiertos; exportación por vista con `Workbook(write_only=True)` y descarga restringida por patrón; importación en una transacción atómica con resumen, avisos y duplicados conservados; alertas de stock y filtro; validación Chrome/CDP completa.
+- Correcciones de revisión: `cargar_inventario` llama `db.migrar_esquema()` antes de leer y `_esquema_ya_migrado` evita DDL/DML si ya está migrada; limpieza de `data/.temporales/` solo borra archivos con más de 5 min (`limpiar_temporales(momento=...)`); límite de tamaño de importación se comprueba antes de leer/copiar; `/exportaciones/{nombre}` solo acepta `inventario-(reactivos|biblioteca|historial)-AAAAMMDD-HHMMSS[-N].xlsx`.
+- Descarga multiplataforma: `_url_exportacion(nombre, self.router.headers)` usa el Host del backend (en dev `http://localhost:8040/...`; mismo origen en prod) y el cliente descarga con `rx.call_script`; la ruta usa `StreamingResponse` con borrado del temporal en el generador. `rx.alert_dialog` de Radix no cierra con clic fuera (Escape/Cancelar sí), documentado.
 
 ## Aprendizajes y errores a evitar
-- Filas solo-ubicación (12 Estantes, 1 Nevera) fijan herencia sin aviso; en la carga autorizada, Nevera 234 produjo un aviso por no tener nombre pese a contener otros datos.
-- Biblioteca: 79 registros; `Préstamos` vacía; 13 categorías crudas → 11 canónicas. Duplicados reales se conservan y se avisan.
-- Recortar nombres de hojas y encabezados; las hojas del libro original tienen espacios finales.
-- No usar `pandas.read_excel(dtype=str)`: pierde formato numérico. Usar OpenPyXL (`data_only=True`) y `texto_mostrado`.
-- Excel no distingue `500` de `500.0`; OpenPyXL devuelve `int` cuando es entero.
-- Context7 no verificó documentación de la técnica de reinicio: rechazó la autenticación. La operación y su rollback sí se validaron localmente con pruebas SQLite temporales.
+- `custom_attrs` con eventos en `rx.el.*`: usar `rx.Var(_js_expr="(event) => {...}")`; `rx.foreach` anidado exige tipos anotados; `rx.theme(appearance=...)` no aplica en Reflex 0.12.
+- No usar `pandas.read_excel(dtype=str)`; leer Excel con OpenPyXL. No usar `FileResponse` con `BackgroundTask` para temporales bajo Granian/pathsend: puede borrar el archivo antes de servirlo; usar `StreamingResponse` y borrar al agotar el generador.
+- `rx.download` solo acepta URL relativa en `str`; un `Var` en payload no evalúa JS en cliente. Para URL absoluta usar `rx.call_script` con un enlace `a.download`.
+- `Storage.prototype` afecta a `localStorage` y `sessionStorage`: para probar bloqueo de `localStorage` en CDP, lanzar solo cuando `this === window.localStorage`; el proveedor de tema de Reflex falla si `getItem` lanza, por eso el wrapper de `tema.py` captura excepciones y devuelve `null`.
+- Tests nunca deben tocar `data/inventario.db`: usar `tmp_path`, `db.RUTA_BD_POR_DEFECTO` y `db.fabrica_sesiones`; `migrar_esquema` idempotente no debe abrir escritura en `on_load`.
+- No ejecutar la app de desarrollo (`reflex run`) contra `data/inventario.db` real sin copia: al cargar migra la BD y las pruebas de UI escriben datos/WAL; validar siempre en copia aislada y verificar la BD real en solo lectura.
+- No dejar procesos `reflex run` abiertos en el workspace real: pueden abrir la BD y generar `data/inventario.db-wal`/`-shm`.
+- Al validar con Chrome/CDP perfil temporal: limpiar `data/.temporales/` y `localStorage`; no confundir respuestas 200 de descarga con navegación (comprobar archivo descargado y tamaño).
 
 ## Próximo paso
-- Iniciar la spec 002 de interfaz de consulta, búsqueda y filtros del inventario. La spec 001 está cerrada y la BD contiene 493 reactivos y 79 registros bibliográficos; cualquier recarga futura que reemplace la BD requiere autorización explícita.
+- Despliegue en Raspberry Pi 4 con copia de seguridad y `init_db()`/migración sobre la BD real (no hecho aún). `scripts/seed_excel.py` exige autorización explícita.

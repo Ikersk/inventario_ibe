@@ -11,6 +11,9 @@ de origen: la spec 001 no los pide.
 
 from __future__ import annotations
 
+from datetime import datetime
+
+from sqlalchemy import Index
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 #: Valor canónico del estado de préstamo de todo el material bibliográfico (RF-5).
@@ -52,6 +55,9 @@ class Reactivo(Base):
     nfpa_reactividad: Mapped[int | None]
     nfpa_especifico: Mapped[str | None]
 
+    # Umbral opcional de stock, en la misma unidad que `cantidad` (RF-23).
+    stock_minimo: Mapped[float | None]
+
 
 class MaterialBibliografico(Base):
     """Libro o revista de la biblioteca del laboratorio."""
@@ -64,3 +70,30 @@ class MaterialBibliografico(Base):
     categoria: Mapped[str | None]
     codigo: Mapped[str | None]
     estado_prestamo: Mapped[str] = mapped_column(default=ESTADO_PRESTAMO_DISPONIBLE)
+
+
+class HistorialCambio(Base):
+    """Entrada de la bitácora de cambios, de solo anexar (RF-5, RF-8, RF-38)."""
+
+    __tablename__ = "historial_cambio"
+    __table_args__ = (Index("ix_historial_fecha_hora", "fecha_hora"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    fecha_hora: Mapped[datetime]
+    responsable: Mapped[str]
+    # Tipos de acción (lista cerrada): creación, edición, descuento, eliminación, importación.
+    tipo_accion: Mapped[str]
+    # "reactivo" | "bibliográfico" | None (importación).
+    tipo_registro: Mapped[str | None]
+    nombre_registro: Mapped[str | None]
+    impacto: Mapped[str]
+
+
+class Responsable(Base):
+    """Nombre de responsable conocido y compartido por la red local (RF-1, RF-2)."""
+
+    __tablename__ = "responsable"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    # La longitud normalizada de 1 a 60 se valida en la capa de escritura (RF-2).
+    nombre: Mapped[str] = mapped_column(unique=True)
