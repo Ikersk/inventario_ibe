@@ -17,8 +17,15 @@ Claves cubiertas: `E-BIT-01` a `E-BIT-10`.
   - después de migrar: 493 reactivos, 79 materiales bibliográficos, `historial_cambio` 0,
     `responsable` 0 y `stock_minimo` NULL en los 493 reactivos precargados; columna
     `stock_minimo` presente en `reactivo`.
-  - La BD real del repositorio no se abrió para escribir: conserva el esquema heredado
-    (493/79) y el Excel original conserva su SHA-256
+  - **Incidente y restauración de la BD real (31-dic):** al ejecutar la app en el
+    workspace real el 31-dic quedaron en `data/` un `inventario.db-wal` y un `-shm` con
+    la migración de esquema y datos de prueba, además de `data/.temporales/`; el `.db`
+    principal no recibió checkpoint. Detectado en revisión, se respaldaron los tres
+    archivos fuera del repositorio (`/tmp/opencode/backup_bd_wal_20261231/`) y se
+    restauró la BD el 31-dic retirando WAL/SHM y `.temporales/`. Tras la restauración,
+    verificada en solo lectura, la BD real conserva el esquema heredado: 493 reactivos
+    y 79 materiales bibliográficos, sin `stock_minimo` en `reactivo` y sin las tablas
+    `historial_cambio` ni `responsable`. El Excel original conserva su SHA-256
     `1618286eff75a6b585524dc86a038c9cb01d154900317fa912dca78cf8f12c39`.
 - **Aplicación:** build de producción servida desde la copia aislada con
   `reflex run --env prod --frontend-port 3030 --backend-port 3030` (un solo puerto;
@@ -55,9 +62,11 @@ Claves cubiertas: `E-BIT-01` a `E-BIT-10`.
   vista móvil es emulación de viewport (`mobile=false`), sin tacto real; (3) las
   mediciones de RNF-2 se hicieron en WSL2 + Chrome Windows headless, **no** en la
   Raspberry Pi 4 física (se documenta entorno equivalente, no medición en Pi); (4) la
-  memoria se midió como RSS del proceso servidor de la copia, no con un muestreador de
-  pico continuo; (5) el estado de la BD de la copia incluye los registros de prueba de
-  la validación y las 20 entradas sintéticas de paginación.
+  memoria se midió como RSS/VmHWM del proceso servidor de la copia y, en la medición de
+  importación a escala, con muestreo de `VmRSS` cada 10 ms, sin perfilado continuo en la
+  Pi; (5) el estado de la BD de la copia incluye los registros de prueba de la
+  validación y las 20 entradas sintéticas de paginación; (6) la BD real apareció
+  contaminada por un WAL el 31-dic y se restauró ese día (ver incidente arriba).
 
 ## Registro de consola, red y ergonomía (transversal)
 
@@ -103,9 +112,9 @@ corrigieron estos problemas y se añadieron pruebas que los cubren:
 
 Fecha: 2026-12-31. Se aplicaron las correcciones solicitadas sin ampliar el alcance de
 la spec. Comprobación final: `uv run pytest -q` **836 passed** y
-`uv run reflex compile` **Success**. La BD real (`data/inventario.db`) y el Excel
-original no se modificaron; la copia aislada sigue siendo el único destino de las
-pruebas de interfaz.
+`uv run reflex compile` **Success**. El Excel original no se modificó y la copia
+aislada fue el único destino de las pruebas de interfaz; sobre la BD real, véase el
+incidente de WAL y su restauración en «Entorno, build y método».
 
 1. **Migración idempotente al arrancar (bloqueante):** `EstadoConsulta.cargar_inventario`
    (`on_load`) llama a `db.migrar_esquema()` antes de leer. `migrar_esquema` consulta
@@ -506,14 +515,35 @@ Capturado en las mismas sesiones (ver capturas `E-BIT-*`; 88 PNG en total).
   - descuento de consumo: **335 ms**;
   - eliminación confirmada: **252 ms**;
   - exportación completa de Reactivos (495 filas): **734 ms** hasta archivo descargado;
-  - importación: archivo inválido **334 ms**, validación de lote válido **334 ms**,
-    confirmación (4 registros) **338 ms**.
+  - importación de lote pequeño: archivo inválido **334 ms**, validación de lote válido
+    **334 ms**, confirmación (4 registros) **338 ms**;
+  - **importación a escala (RNF-2, lote de 572 filas):** lote sintético
+    `/tmp/opencode/rnf2-lote-572.xlsx` con 493 reactivos y 79 materiales bibliográficos,
+    con mezcla de filas válidas, avisos y duplicados. Resumen previo: **572 filas
+    leídas, 567 válidas, 32 avisos** (3 filas sin nombre, 2 sin título y 27 valores no
+    conformes conservados en `observaciones`) y **12 duplicados** (6 pares dentro del
+    lote). **Validación: 103,7 ms** y **confirmación (567 registros): 297,7 ms**;
+    **tiempo total: ≈ 401 ms**, muy por debajo de los 60 s de RNF-2. Se midió sobre una
+    copia aislada de la BD real (migrada en la copia: 493/79; tras confirmar:
+    983 reactivos, 156 materiales bibliográficos y 1 entrada de bitácora), con build de
+    producción en el puerto 3030. Medición 100 % vía CDP sobre la UI real: carga del
+    archivo con `DOM.setFileInputFiles`, clic en «Validar archivo» y «Confirmar
+    importación», y tiempo con `performance.now()` hasta que el resumen y la
+    actualización quedaron visibles (sin pasos manuales; servidor y Chrome arrancados
+    por línea de comandos desde WSL2);
+  - exportación completa de Biblioteca (156 filas tras la importación a escala):
+    **≈ 236 ms** hasta archivo descargado y estable (`inventario-biblioteca-*.xlsx`,
+    11 194 bytes, 156 filas reabiertas con OpenPyXL); incluye ~100 ms de comprobación de
+    estabilidad del archivo.
   Todos por debajo de los umbrales de RNF-2 (500 ms escrituras, 30 s exportación,
   60 s importación) en este entorno; **no medidos en Raspberry Pi 4 física**.
-- **Memoria:** RSS del proceso servidor de la copia tras el flujo completo:
-  **121 620 kB** (`VmHWM` 123 284 kB), coherente con el objetivo de pico adicional
-  < 300 MB en la Pi; se documenta como medición aproximada del entorno WSL2, no como
-  perfilado continuo en la Raspberry Pi 4.
+- **Memoria:** en la medición de importación a escala, el proceso servidor de la copia
+  partió de **114 900 kB de RSS**; el muestreo de `VmRSS` cada 10 ms durante validación
+  y confirmación registró un máximo de **120 600 kB** (**+5 700 kB ≈ 5,6 MB** de pico
+  adicional) y `VmHWM` pasó de **116 920 kB** a **121 040 kB**. En el flujo completo
+  previo, el RSS tras la validación fue **121 620 kB** (`VmHWM` 123 284 kB). Todo queda
+  muy por debajo del pico adicional de 300 MB de RNF-2; se documenta como medición del
+  entorno WSL2, no como perfilado continuo en la Raspberry Pi 4.
 - **Compilación y suite final:** `uv run reflex compile` terminó con éxito
   (`Success: App compiled successfully`) y `uv run pytest -q` quedó en **836 passed**
   tras aplicar las correcciones posteriores a la revisión; la matriz de trazabilidad
@@ -527,8 +557,9 @@ Capturado en las mismas sesiones (ver capturas `E-BIT-*`; 88 PNG en total).
    dispositivo móvil físico ni gestos táctiles reales.
 3. Las mediciones de RNF-2 se hicieron en WSL2 + Chrome Windows headless, no en la
    Raspberry Pi 4 física; los valores se presentan como entorno equivalente.
-4. La memoria se midió como RSS y pico del proceso servidor, sin muestreo continuo
-   durante cada petición.
+4. La memoria se midió como RSS/VmHWM del proceso servidor de la copia; en la
+   importación a escala se muestreó `VmRSS` cada 10 ms, pero no es un perfilado
+   continuo de toda la sesión ni en la Raspberry Pi 4.
 5. Las 20 entradas antiguas de paginación se añadieron sintécticamente a la copia
    aislada para probar la paginación y la exportación completa de la bitácora; el resto
    de los datos escritos se generó mediante la UI sobre la copia aislada.

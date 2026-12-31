@@ -4,8 +4,8 @@ Memoria del proyecto entre sesiones. Máximo ~50 líneas; mantener solo estado y
 
 ## Estado actual
 - Specs 001–003 cerradas (003: tema claro/oscuro y selector, sin observaciones pendientes).
-- Spec 004 (gestión, bitácora y Excel) **implementada** con T1–T18 y **correcciones de la revisión @reviewer aplicadas** (2026-12-31): RF-1 a RF-39; `uv run pytest -q`: **836 passed**; `uv run reflex compile` OK; evidencia en `specs/004-gestion-bitacora-y-excel/` con **88 capturas** `E-BIT-*` (incluye revisión `frontend-design` y comprobación de `localStorage` bloqueado y descarga en dev).
-- BD real en solo lectura, sin migrar (`data/inventario.db` intacta, 493/79 y `stock_minimo` ausente); Excel original intacto (SHA-256 `1618286eff75a6b585524dc86a038c9cb01d154900317fa912dca78cf8f12c39`).
+- Spec 004 (gestión, bitácora y Excel) **cerrada** tras validación del `@reviewer` **APROBADA** el 2026-12-31 (junto a 001–003): implementada con T1–T18 y correcciones aplicadas, incluida la medición RNF-2 con lote de 572 filas (validación 104 ms + confirmación 298 ms, pico adicional ~5,7 MB, total < 60 s); RF-1 a RF-39; `uv run pytest -q`: **836 passed**; `uv run reflex compile` OK; evidencia en `specs/004-gestion-bitacora-y-excel/` con **88 capturas** `E-BIT-*` (incluye revisión `frontend-design`, `localStorage` bloqueado y descarga en dev).
+- BD real **restaurada** (2026-12-31) tras retirar el WAL/SHM y `data/.temporales/` que dejó una ejecución de la app en el workspace: 493/79, sin `stock_minimo` ni tablas `historial_cambio`/`responsable`; Excel original intacto (SHA-256 `1618286eff75a6b585524dc86a038c9cb01d154900317fa912dca78cf8f12c39`).
 - Validación con Chrome real vía CDP (MCP `chrome-devtools` no operativo); móvil emulado `mobile=false`; rendimiento medido en WSL2+Chrome headless, no en Raspberry Pi 4 física.
 
 ## Decisiones importantes
@@ -23,7 +23,9 @@ Memoria del proyecto entre sesiones. Máximo ~50 líneas; mantener solo estado y
 - `rx.download` solo acepta URL relativa en `str`; un `Var` en payload no evalúa JS en cliente. Para URL absoluta usar `rx.call_script` con un enlace `a.download`.
 - `Storage.prototype` afecta a `localStorage` y `sessionStorage`: para probar bloqueo de `localStorage` en CDP, lanzar solo cuando `this === window.localStorage`; el proveedor de tema de Reflex falla si `getItem` lanza, por eso el wrapper de `tema.py` captura excepciones y devuelve `null`.
 - Tests nunca deben tocar `data/inventario.db`: usar `tmp_path`, `db.RUTA_BD_POR_DEFECTO` y `db.fabrica_sesiones`; `migrar_esquema` idempotente no debe abrir escritura en `on_load`.
+- No ejecutar la app de desarrollo (`reflex run`) contra `data/inventario.db` real sin copia: al cargar migra la BD y las pruebas de UI escriben datos/WAL; validar siempre en copia aislada y verificar la BD real en solo lectura.
+- No dejar procesos `reflex run` abiertos en el workspace real: pueden abrir la BD y generar `data/inventario.db-wal`/`-shm`.
 - Al validar con Chrome/CDP perfil temporal: limpiar `data/.temporales/` y `localStorage`; no confundir respuestas 200 de descarga con navegación (comprobar archivo descargado y tamaño).
 
 ## Próximo paso
-- Revisión del coordinador para cerrar spec 004 (no marcar validada hasta fase 5); despliegue en Pi con copia de seguridad y `init_db()`/migración sobre la BD real (no hecho aún). `scripts/seed_excel.py` exige autorización explícita.
+- Despliegue en Raspberry Pi 4 con copia de seguridad y `init_db()`/migración sobre la BD real (no hecho aún). `scripts/seed_excel.py` exige autorización explícita.
