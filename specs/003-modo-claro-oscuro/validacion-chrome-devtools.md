@@ -1,10 +1,11 @@
 # Validación de interfaz con Chrome DevTools — Spec 003 (T8–T9)
 
-Fecha: 2026-12-29
+Fecha: 2026-12-29 (cierre de observaciones: 2026-12-31)
 Alcance: RF-1 a RF-11, RF-19 a RF-24; RNF-1 a RNF-5, RNF-10, RNF-11.
 Claves cubiertas: `E-TEMA-01`, `E-TEMA-02`, `E-TEMA-03`, `E-TEMA-06`, `E-TEMA-07`,
-`E-TEMA-08`, `E-TEMA-09` (T8) y `E-TEMA-04`, `E-TEMA-05`, `E-TEMA-10` (T9,
-persistencia/casos límite/rendimiento).
+`E-TEMA-08`, `E-TEMA-09` (T8), `E-TEMA-04`, `E-TEMA-05`, `E-TEMA-10` (T9,
+persistencia/casos límite/rendimiento) y `E-TEMA-11` (cierre de observaciones:
+inventario vacío y fallo de lectura).
 
 ## Entorno, build y método
 
@@ -37,6 +38,16 @@ persistencia/casos límite/rendimiento).
   clase inválida del script inicial), Chrome 159 headless vía CDP, perfil
   `t9_chrome_profile`; BD real en solo lectura. Se añadieron pruebas de persistencia y
   rendimiento en el navegador y se detuvieron el servidor prod y Chrome al terminar.
+- **Cierre de observaciones (2026-12-31, `E-TEMA-11`):** copia aislada del proyecto en
+  `/tmp/opencode/spec003-obs1/app` (fuera del repositorio), con `.web` copiado y el `.venv`
+  original invocado desde ella; `data/inventario.db` de la copia se generó vacía con
+  `db.init_db()` (0 reactivos, 0 bibliográficos) para el escenario «vacio» y se sustituyó por
+  un archivo de bytes inválidos, no SQLite, para el escenario «fallo». Build de producción en
+  el puerto 3021 (`--env prod --frontend-port 3021 --backend-port 3021`), Chrome 159 headless
+  en Windows con perfil `spec003-obs1-chrome`, controlado por CDP desde Node v24.15.0. Se
+  validaron ambas secciones, ambos modos y escritorio 1280×800 / móvil 375×812 (16 capturas
+  nuevas en `capturas/E-TEMA-11-*.png`). La BD real, el Excel, el código y los assets del
+  repositorio no se modificaron; el servidor de la copia y Chrome se detuvieron al terminar.
 
 ## Registro de consola, red y assets (transversal, E-TEMA-09)
 
@@ -465,6 +476,54 @@ Capturas: `capturas/E-TEMA-05-modal-sistema-claro.png`,
 - **Limitación de medición:** los tiempos son del entorno local WSL2 + Chrome headless, no de
   la Raspberry Pi 4 física; no se midió memoria del proceso en la Pi.
 
+### E-TEMA-11 — Cierre de observación 1: inventario vacío y fallo de lectura en copia aislada
+
+Fecha: 2026-12-31. Los dos escenarios se ejecutaron sobre la copia aislada descrita en
+«Entorno, build y método», sin tocar la BD real, el Excel, el código ni los assets del
+repositorio. Capturas: 16 PNG `capturas/E-TEMA-11-{vacio,fallo}-{reactivos,biblioteca}-{escritorio,movil}-{claro,oscuro}.png`.
+
+**Inventario vacío (BD de la copia con tablas vacías creadas por `db.init_db()`, 0 filas):**
+
+- **Mensajes:** en «Reactivos y Muestras», «No hay reactivos ni muestras registrados.»; en
+  «Biblioteca», «No hay materiales bibliográficos registrados.». Ambos con `role="status"`,
+  visibles y sin restos de tablas ni filtros, en escritorio 1280×800 y móvil 375×812, en claro
+  y oscuro.
+- **Colores del aviso vacío (claro → oscuro):**
+  - texto `rgb(17,24,39)` → `rgb(248,250,252)`;
+  - fondo `rgb(249,250,251)` → `rgb(17,28,46)`;
+  - borde discontinuo `1px rgb(107,114,128)` → `1px rgb(148,163,184)`;
+  - radio `8px`, padding `16px`, tipografía `15px`/`400`.
+  - Contraste texto/fondo medido: **16.98** en claro y **16.33** en oscuro (AA superado).
+- **Conteos y estructura:** navegación lateral «Reactivos y Muestras 0» y «Biblioteca 0»;
+  tarjetas KPI en 0; en móvil la barra superior mide 56 px y la sidebar queda oculta. El
+  selector cambia entre claro y oscuro en la copia vacía, actualiza `html.light`/`html.dark`
+  y `localStorage["theme"]`, sin errores. `scrollWidth = innerWidth` en ambos viewports.
+- **Consola y red:** 0 errores, 0 excepciones, 0 warnings y 0 respuestas 4xx/5xx.
+
+**Fallo de lectura (archivo `data/inventario.db` de la copia sustituido por bytes que no son
+una base SQLite):**
+
+- **Mensajes:** «No se pudieron cargar los reactivos y muestras. Inténtalo de nuevo.» en
+  Reactivos y «No se pudieron cargar los datos de la Biblioteca. Inténtalo de nuevo.» en
+  Biblioteca, ambos con `role="alert"` y visibles en escritorio/móvil y claro/oscuro.
+- **Colores del bloque de error (claro → oscuro):** contenedor con fondo
+  `rgb(254,242,242)` → `rgb(69,10,10)`, borde `rgb(185,28,28)` → `rgb(252,165,165)`, texto
+  `rgb(127,29,29)` → `rgb(254,226,226)`. Contraste texto/fondo medido: **9.16** en claro y
+  **13.22** en oscuro (AA superado).
+- **Botón «Reintentar»:** visible, `104.875×44 px` (alto mínimo de 44 px), radio `8px`;
+  claro `rgb(255,255,255)` sobre `rgb(29,78,216)`, oscuro `rgb(11,18,32)` sobre
+  `rgb(96,165,250)`.
+- **Contadores y KPI:** la navegación muestra «Reactivos y Muestras —» y «Biblioteca —»; los
+  KPI muestran `—` y no un 0 que finge un inventario vacío. No aparece texto técnico ni traza
+  (`None`, `null`, `undefined`, `Traceback`, `sqlite3`, «file is not a database» ausentes del
+  texto visible).
+- **Reintentar:** al pulsarlo con la BD aún corrupta se mantiene el mensaje de alerta de
+  Reactivos, el tema oscuro y no se añaden errores de consola (`0` nuevos).
+- **Consola, red e integridad:** 0 errores, 0 excepciones, 0 warnings, 0 respuestas 4xx/5xx;
+  `scrollWidth = innerWidth` (1280/1280 en escritorio y 375/375 en móvil). La BD real conserva
+  SHA-256 `f4aa23a67f90ea546b0c8a7e8b30a62bcf81f6dae7ff0bd48e1ef9612b4253e9` (73 728 bytes) y
+  el Excel `1618286eff75a6b585524dc86a038c9cb01d154900317fa912dca78cf8f12c39` (52 670 bytes).
+
 ## Checklist `frontend-design`
 
 - **Paleta:** claro institucional con neutros fríos y acento azul (`#1D4ED8`/`#1E3A8A`/
@@ -538,16 +597,19 @@ Capturas: `capturas/E-TEMA-05-modal-sistema-claro.png`,
 - La vista móvil se emuló con viewport CSS 375×812 (`mobile=false`), sin dispositivo físico ni
   gestos táctiles; las áreas táctiles se midieron por geometría y las interacciones con eventos
   de puntero/teclado reales del navegador.
-- Los estados de inventario vacío y fallo de lectura no se forzaron sobre la BD real (requeriría
-  una BD vacía/fallida o tocar `db.py`/`rxconfig.py`, fuera de alcance); sí se verificó en vivo
-  el estado «sin resultados» de filtros con sus tokens de `estado_vacio_*`. El estado de carga
-  es transitorio y no se capturó; su tokenización está cubierta por el código y las pruebas de
-  tokens.
+- Los estados de inventario vacío y fallo de lectura no se forzaron sobre la BD real en T9
+  (habría requerido una BD vacía/fallida o tocar `db.py`/`rxconfig.py`, fuera de alcance); sí
+  se verificó en vivo el estado «sin resultados» de filtros con sus tokens de `estado_vacio_*`.
+  Esos dos estados se validaron después, sin tocar la BD real ni el código, en una copia
+  aislada y en navegador real; ver `E-TEMA-11` y el «Cierre de observaciones». El estado de
+  carga es transitorio y no se capturó; su tokenización está cubierta por el código y las
+  pruebas de tokens.
 - El fallback de logos se comprobó simulando el fallo en el DOM (imagen oculta y span visible)
   en ambos modos; los assets reales responden 200 y no se retiraron.
 - La medición se hizo en WSL2 + Chrome headless sobre el build de producción local (puerto
   3010), no en la Raspberry Pi 4 física; los resultados de persistencia y rendimiento
-  (`E-TEMA-04/05/10`) son de ese entorno.
+  (`E-TEMA-04/05/10`) son de ese entorno. El usuario aceptó documentadamente esta limitación
+  el 2026-12-31 (observación 2 cerrada como aceptación; ver «Cierre de observaciones»).
 - La persistencia entre sesiones se comprobó cerrando la pestaña y abriendo una nueva pestaña
   con el mismo perfil de Chrome (`localStorage` persiste por perfil); no se reinició el proceso
   completo del navegador. Los valores inválidos y el almacenamiento bloqueado se probaron con
@@ -583,6 +645,22 @@ Capturas: `capturas/E-TEMA-05-modal-sistema-claro.png`,
 - `capturas/E-TEMA-04-fallo-escritura-invalido.png`, `E-TEMA-04-fallo-escritura-cambio.png`
 - `capturas/E-TEMA-05-portal-sistema-oscuro.png`, `E-TEMA-05-portal-sistema-claro.png`
 - `capturas/E-TEMA-06-modal-movil-claro.png`
+- `capturas/E-TEMA-11-vacio-reactivos-escritorio-claro.png`,
+  `capturas/E-TEMA-11-vacio-reactivos-escritorio-oscuro.png`,
+  `capturas/E-TEMA-11-vacio-biblioteca-escritorio-claro.png`,
+  `capturas/E-TEMA-11-vacio-biblioteca-escritorio-oscuro.png`,
+  `capturas/E-TEMA-11-vacio-reactivos-movil-claro.png`,
+  `capturas/E-TEMA-11-vacio-reactivos-movil-oscuro.png`,
+  `capturas/E-TEMA-11-vacio-biblioteca-movil-claro.png`,
+  `capturas/E-TEMA-11-vacio-biblioteca-movil-oscuro.png`
+- `capturas/E-TEMA-11-fallo-reactivos-escritorio-claro.png`,
+  `capturas/E-TEMA-11-fallo-reactivos-escritorio-oscuro.png`,
+  `capturas/E-TEMA-11-fallo-biblioteca-escritorio-claro.png`,
+  `capturas/E-TEMA-11-fallo-biblioteca-escritorio-oscuro.png`,
+  `capturas/E-TEMA-11-fallo-reactivos-movil-claro.png`,
+  `capturas/E-TEMA-11-fallo-reactivos-movil-oscuro.png`,
+  `capturas/E-TEMA-11-fallo-biblioteca-movil-claro.png`,
+  `capturas/E-TEMA-11-fallo-biblioteca-movil-oscuro.png`
 
 ## Cierre T10 — Trazabilidad y verificación final
 
@@ -630,6 +708,32 @@ Fecha: 2026-12-29.
   entre sesiones se comprobó abriendo una nueva pestaña/sesión en el mismo perfil de Chrome,
   sin reiniciar el proceso completo del navegador. Las mediciones de rendimiento son del
   entorno local WSL2 + Chrome headless (build de producción), no de una Raspberry Pi 4 física.
-  Los estados de inventario vacío y fallo de lectura de BD no se forzaron sobre la BD real; el
-  estado «sin resultados» sí se verificó en navegador. No se ejecutaron escrituras en SQLite ni
-  se tocaron `data/inventario.db` o el Excel original.
+  Los estados de inventario vacío y fallo de lectura de BD no se forzaron sobre la BD real en
+  T9 (se cerraron después en `E-TEMA-11`); el estado «sin resultados» sí se verificó en
+  navegador. No se ejecutaron escrituras en SQLite ni se tocaron `data/inventario.db` o el
+  Excel original.
+
+## Cierre de observaciones (2026-12-31)
+
+- **Observación 1 — inventario vacío y fallo de lectura de BD: CERRADA.** Validados en
+  navegador real con Chrome 159 headless vía CDP sobre una copia aislada del proyecto con BD
+  vacía y BD corrupta, sin tocar la BD real, el Excel ni el código del repositorio. Resultados
+  en `E-TEMA-11`; 16 capturas nuevas (`capturas/E-TEMA-11-*.png`), 2 secciones, 2 modos y
+  2 viewports. Mensajes de estado vacío (`role="status"`) y de error con «Reintentar»
+  (`role="alert"`), colores tokenizados y contraste AA medido (16.98/16.33 en vacío;
+  9.16/13.22 en error), contadores `0` en vacío y `—` en error, cambio de tema funcional,
+  0 errores de consola/excepciones/warnings y 0 respuestas 4xx/5xx. Total de capturas de la
+  spec: 55 (39 previas + 16 nuevas).
+- **Observación 2 — medición de rendimiento en Raspberry Pi 4 física: CERRADA COMO ACEPTACIÓN
+  DOCUMENTADA DEL USUARIO.** El usuario aceptó el 2026-12-31 que las mediciones de
+  persistencia y rendimiento (`E-TEMA-04/05/10`) procedan de WSL2 + Chrome headless sobre el
+  build de producción y no de la Pi 4 física; no se añade medición en hardware.
+- **Verificación:** `uv run pytest -q` sigue en verde (590 passed) y el cambio de esta
+  observación es exclusivamente documental y de capturas; `data/inventario.db` conserva
+  SHA-256 `f4aa23a67f90ea546b0c8a7e8b30a62bcf81f6dae7ff0bd48e1ef9612b4253e9` (73 728 bytes) y
+  el Excel `1618286eff75a6b585524dc86a038c9cb01d154900317fa912dca78cf8f12c39` (52 670 bytes).
+- **Limitaciones restantes (no bloqueantes, documentadas):** MCP `chrome-devtools` no
+  operativo (se usó Chrome real vía CDP), móvil emulado sin dispositivo físico/gestos
+  táctiles, persistencia entre pestañas sin reinicio completo del navegador, estado de carga
+  transitorio no capturado y fallback de logos simulado en el DOM.
+- **Estado de la spec 003:** cerrada sin observaciones pendientes.

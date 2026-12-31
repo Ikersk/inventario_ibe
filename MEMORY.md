@@ -5,7 +5,7 @@ Memoria del proyecto entre sesiones. Máximo ~50 líneas; mantener solo estado y
 ## Estado actual
 - Spec 001 cerrada (T1–T10, RF-1…RF-26, revisión @reviewer aprobada).
 - Spec 002 cerrada: T1–T10, `implementada`; revisión `APROBADO CON OBSERVACIONES` corregida.
-- Spec 003 (modo claro/oscuro y selector): **T1–T10 completadas** y spec marcada como `implementada`; revisión final de @reviewer: **APROBADO CON OBSERVACIONES** (sin bloqueantes, ajustes documentales aplicados). `uv run pytest -q`: **590 passed** (583 previas + 5 de `tests/test_trazabilidad_003.py` + 2 de correcciones en `tests/test_tema.py`); `uv run reflex compile` OK. Evidencia `E-TEMA-01`…`E-TEMA-10` en `specs/003-modo-claro-oscuro/validacion-chrome-devtools.md` con 39 capturas; observaciones no bloqueantes pendientes de aceptación del usuario.
+- Spec 003 (modo claro/oscuro y selector): **T1–T10 completadas**, `implementada` y **cerrada sin observaciones pendientes** (2026-12-31): obs. 1 validada en copia aislada (BD vacía y BD corrupta) en Chrome real/CDP → `E-TEMA-11` en `specs/003-modo-claro-oscuro/validacion-chrome-devtools.md`; obs. 2 (medición en Pi 4) cerrada como aceptación documentada del usuario. 16 capturas nuevas `E-TEMA-11-*.png` (55 en total). `uv run pytest -q`: **590 passed**; `uv run reflex compile` OK; evidencia `E-TEMA-01`…`E-TEMA-11`.
 - BD real en solo lectura (`mode=ro`, sin escrituras): 493 reactivos (Estantes 198, Nevera 263, Mesón 3 central 32), 79 bibliográficos, 10 categorías. Excel intacto (SHA-256 `1618286eff75a6b585524dc86a038c9cb01d154900317fa912dca78cf8f12c39`).
 - Validación de interfaz con Chrome real vía CDP; MCP `chrome-devtools` no operativo. Limitaciones: móvil emulado `mobile=false`; rendimiento medido en WSL2 + Chrome headless, no en Raspberry Pi 4 física.
 
@@ -24,4 +24,4 @@ Memoria del proyecto entre sesiones. Máximo ~50 líneas; mantener solo estado y
 - `scripts/seed_excel.py` reemplaza tablas y exige autorización explícita; los assets y el Excel original nunca se modifican.
 
 ## Próximo paso
-- Spec 003 cerrada; pendientes de aceptación del usuario las observaciones no bloqueantes: validación visual en navegador de inventario vacío/fallo de BD y, si se exige, medición física en Raspberry Pi 4. Cualquier recarga de la BD que reemplace registros requiere autorización explícita.
+- Spec 003 cerrada y sin observaciones pendientes (validación aislada de vacío/fallo en `E-TEMA-11`; medición en Pi 4 aceptada documentadamente por el usuario). Siguiente: definir la próxima spec funcional (p. ej. exportación `.xlsx`, CRUD con trazabilidad o desplegables extensibles). Cualquier recarga de la BD que reemplace registros requiere autorización explícita.
