@@ -169,7 +169,7 @@ def _bloque_nfpa(reactivo: Mapping[str, object]) -> str:
 def bloques_detalle_reactivo(
     reactivo: Mapping[str, object],
 ) -> list[tuple[str, str]]:
-    """Construye los 16 bloques de la ficha de un reactivo en orden RF-39."""
+    """Construye los 17 bloques de la ficha de un reactivo en orden RF-39/RF-23."""
     return [
         ("Nombre", _texto_o_ausente(reactivo.get("nombre"))),
         ("Fórmula", _texto_o_ausente(reactivo.get("formula"))),
@@ -190,6 +190,7 @@ def bloques_detalle_reactivo(
         ),
         ("Recipiente", _texto_o_ausente(reactivo.get("recipiente"))),
         ("Número de envases", _numero_o_ausente(reactivo.get("nro_envases"))),
+        ("Stock mínimo", _numero_o_ausente(reactivo.get("stock_minimo"))),
         ("NFPA 704", _bloque_nfpa(reactivo)),
         ("Peligro específico", _texto_o_ausente(reactivo.get("nfpa_especifico"))),
         ("Observaciones", _texto_o_ausente(reactivo.get("observaciones"))),

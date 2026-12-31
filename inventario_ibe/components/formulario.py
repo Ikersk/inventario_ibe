@@ -1,0 +1,634 @@
+"""Formularios modales de creación y edición de Reactivo y Biblioteca (RF-9 a RF-13, RF-23).
+
+Usan `extensible_select` para los catálogos abiertos, desplegables fijos para
+estado físico, unidades y niveles NFPA 704, y muestran los errores por campo en
+español con `role="alert"`. Los estilos usan las variables CSS de la paleta de
+tema con reserva clara y son usables en 375 px y con teclado (RNF-3, RNF-4).
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import reflex as rx
+
+from inventario_ibe.components.extensible_select import extensible_select
+from inventario_ibe.estado import EstadoConsulta, VALOR_SIN_DATO_FORMULARIO
+from inventario_ibe.gestion.validacion import (
+    ESTADOS_FISICOS,
+    UNIDADES_CANTIDAD,
+    UNIDADES_CONCENTRACION,
+)
+
+#: Textos visibles en español (RNF-5).
+TEXTO_AGREGAR_NUEVO = "+ Agregar nuevo…"
+TEXTO_GUARDAR = "Guardar"
+TEXTO_CANCELAR = "Cancelar"
+TEXTO_CERRAR = "Cerrar"
+OPCIONES_NFPA = ("0", "1", "2", "3", "4")
+
+# Variables CSS de la paleta de tema con reserva clara (RNF-4).
+_VAR_SUPERFICIE = "var(--tema-superficie, #FFFFFF)"
+_VAR_TEXTO_PRINCIPAL = "var(--tema-texto-principal, #111827)"
+_VAR_TEXTO_SECUNDARIO = "var(--tema-texto-secundario, #4B5563)"
+_VAR_BORDE = "var(--tema-borde, #D1D5DB)"
+_VAR_BORDE_FUERTE = "var(--tema-borde-fuerte, #6B7280)"
+_VAR_ACENTO = "var(--tema-acento, #1D4ED8)"
+_VAR_TEXTO_SOBRE_ACENTO = "var(--tema-texto-sobre-acento, #FFFFFF)"
+_VAR_ANILLO_FOCO = "var(--tema-anillo-foco, #1D4ED8)"
+_VAR_ERROR_TEXTO = "var(--tema-estado-error-texto, #7F1D1D)"
+_VAR_ERROR_FONDO = "var(--tema-estado-error-fondo, #FEF2F2)"
+_VAR_ERROR_BORDE = "var(--tema-estado-error-borde, #B91C1C)"
+_VAR_PORTAL_FONDO = "var(--tema-portal-fondo, #FFFFFF)"
+
+ESTILOS_FORMULARIO = """
+.rt-BaseDialogOverlay.rt-DialogOverlay::before {
+  background-color: var(--tema-overlay, rgba(17, 24, 39, 0.45));
+}
+.formulario-cerrar:focus-visible,
+.formulario-boton:focus-visible,
+.formulario-campo:focus-visible,
+.formulario-select-trigger:focus-visible {
+  outline: 2px solid var(--tema-anillo-foco, #1D4ED8);
+  outline-offset: 2px;
+}
+.formulario-campo::placeholder,
+.formulario-campo input::placeholder,
+.formulario-campo textarea::placeholder,
+.formulario-campo .rt-TextFieldInput::placeholder {
+  color: var(--tema-texto-atenuado, #6B7280);
+  opacity: 1;
+}
+.formulario-select-content {
+  background-color: var(--tema-portal-fondo, #FFFFFF) !important;
+  color: var(--tema-texto-principal, #111827) !important;
+  border: 1px solid var(--tema-borde-fuerte, #6B7280);
+  box-shadow: 0 10px 24px color-mix(in srgb, var(--tema-texto-principal, #111827) 16%, transparent);
+}
+.formulario-select-content .rt-SelectItem {
+  color: var(--tema-texto-principal, #111827) !important;
+}
+.formulario-select-content .rt-SelectItem[data-highlighted] {
+  background-color: var(--tema-acento-suave, #DBEAFE) !important;
+  color: var(--tema-acento-fuerte, #1E3A8A) !important;
+}
+"""
+
+
+def _elegir(condicion: Any, verdadero: Any, falso: Any) -> Any:
+    if isinstance(condicion, rx.Var):
+        return rx.cond(condicion, verdadero, falso)
+    return verdadero if bool(condicion) else falso
+
+
+def _valor_dict_campo(campo: str) -> Any:
+    return EstadoConsulta.formulario_campos[campo]
+
+
+def _error_campo(campo: str) -> rx.Component:
+    """Mensaje de error por campo en español anunciado con `role="alert"`."""
+    contenido = rx.el.p(
+        EstadoConsulta.formulario_errores[campo],
+        role="alert",
+        style={
+            "margin": "0",
+            "color": _VAR_ERROR_TEXTO,
+            "font_size": "0.8125rem",
+            "line_height": "1.25",
+            "min_width": "0",
+            "overflow_wrap": "anywhere",
+        },
+    )
+    return _elegir(
+        EstadoConsulta.formulario_errores.contains(campo),
+        contenido,
+        rx.fragment(),
+    )
+
+
+def _error_general() -> rx.Component:
+    return rx.el.div(
+        _elegir(
+            EstadoConsulta.responsable_error,
+            rx.el.p(
+                EstadoConsulta.responsable_error,
+                role="alert",
+                style={
+                    "margin": "0",
+                    "color": _VAR_ERROR_TEXTO,
+                    "font_size": "0.875rem",
+                    "font_weight": "600",
+                },
+            ),
+            rx.fragment(),
+        ),
+        _elegir(
+            EstadoConsulta.formulario_errores.contains("general"),
+            rx.el.p(
+                EstadoConsulta.formulario_errores["general"],
+                role="alert",
+                style={
+                    "margin": "0",
+                    "color": _VAR_ERROR_TEXTO,
+                    "font_size": "0.875rem",
+                    "font_weight": "600",
+                },
+            ),
+            rx.fragment(),
+        ),
+        style={
+            "display": "flex",
+            "flex_direction": "column",
+            "gap": "0.35rem",
+            "width": "100%",
+            "min_width": "0",
+        },
+    )
+
+
+def _input_texto(
+    campo: str,
+    etiqueta: str,
+    *,
+    placeholder: str = "",
+    obligatorio: bool = False,
+) -> rx.Component:
+    id_campo = f"formulario-{campo}"
+    return rx.el.div(
+        rx.el.label(
+            etiqueta + (" *" if obligatorio else ""),
+            html_for=id_campo,
+            style={
+                "color": _VAR_TEXTO_PRINCIPAL,
+                "font_size": "0.8125rem",
+                "font_weight": "600",
+                "min_width": "0",
+                "overflow_wrap": "anywhere",
+            },
+        ),
+        rx.input(
+            id=id_campo,
+            value=_valor_dict_campo(campo),
+            on_change=EstadoConsulta.cambiar_campo_formulario(campo),
+            placeholder=placeholder,
+            auto_complete="off",
+            class_name="formulario-campo",
+            custom_attrs={"aria-label": etiqueta},
+            style={
+                "width": "100%",
+                "max_width": "100%",
+                "min_width": "0",
+                "min_height": "2.75rem",
+                "border": f"1px solid {_VAR_BORDE_FUERTE}",
+                "border_radius": "8px",
+                "padding": "0 0.6rem",
+                "box_sizing": "border-box",
+                "font_size": "0.875rem",
+                "color": _VAR_TEXTO_PRINCIPAL,
+                "background_color": _VAR_SUPERFICIE,
+            },
+        ),
+        _error_campo(campo),
+        style={
+            "display": "flex",
+            "flex_direction": "column",
+            "gap": "0.25rem",
+            "min_width": "0",
+            "width": "100%",
+            "overflow_wrap": "anywhere",
+        },
+    )
+
+
+def _area_texto(campo: str, etiqueta: str) -> rx.Component:
+    id_campo = f"formulario-{campo}"
+    return rx.el.div(
+        rx.el.label(
+            etiqueta,
+            html_for=id_campo,
+            style={
+                "color": _VAR_TEXTO_PRINCIPAL,
+                "font_size": "0.8125rem",
+                "font_weight": "600",
+                "min_width": "0",
+            },
+        ),
+        rx.text_area(
+            id=id_campo,
+            value=_valor_dict_campo(campo),
+            on_change=EstadoConsulta.cambiar_campo_formulario(campo),
+            rows="3",
+            class_name="formulario-campo",
+            custom_attrs={"aria-label": etiqueta},
+            style={
+                "width": "100%",
+                "max_width": "100%",
+                "min_width": "0",
+                "min_height": "5rem",
+                "border": f"1px solid {_VAR_BORDE_FUERTE}",
+                "border_radius": "8px",
+                "padding": "0.45rem 0.6rem",
+                "box_sizing": "border-box",
+                "font_size": "0.875rem",
+                "color": _VAR_TEXTO_PRINCIPAL,
+                "background_color": _VAR_SUPERFICIE,
+            },
+        ),
+        _error_campo(campo),
+        style={
+            "display": "flex",
+            "flex_direction": "column",
+            "gap": "0.25rem",
+            "min_width": "0",
+            "width": "100%",
+            "grid_column": "1 / -1",
+        },
+    )
+
+
+def _opcion_fija(opcion: Any) -> rx.Component:
+    return rx.select.item(opcion, value=opcion)
+
+
+def _select_fijo(
+    campo: str,
+    etiqueta: str,
+    opciones: tuple[str, ...],
+    *,
+    placeholder: str = "Sin dato",
+) -> rx.Component:
+    id_campo = f"formulario-{campo}"
+    valor = EstadoConsulta.formulario_campos[campo]
+    valor_select = _elegir(
+        valor == "",
+        VALOR_SIN_DATO_FORMULARIO,
+        valor,
+    )
+    return rx.el.div(
+        rx.el.label(
+            etiqueta,
+            html_for=id_campo,
+            style={
+                "color": _VAR_TEXTO_PRINCIPAL,
+                "font_size": "0.8125rem",
+                "font_weight": "600",
+                "min_width": "0",
+                "overflow_wrap": "anywhere",
+            },
+        ),
+        rx.select.root(
+            rx.select.trigger(
+                id=id_campo,
+                placeholder=placeholder,
+                class_name="formulario-select-trigger",
+                custom_attrs={"aria-label": etiqueta},
+                style={
+                    "width": "100%",
+                    "max_width": "100%",
+                    "min_width": "0",
+                    "min_height": "2.75rem",
+                    "border": f"1px solid {_VAR_BORDE_FUERTE}",
+                    "border_radius": "8px",
+                    "padding": "0 0.6rem",
+                    "box_sizing": "border-box",
+                    "font_size": "0.875rem",
+                    "color": _VAR_TEXTO_PRINCIPAL,
+                    "background_color": _VAR_SUPERFICIE,
+                },
+            ),
+            rx.select.content(
+                rx.select.item(placeholder, value=VALOR_SIN_DATO_FORMULARIO),
+                *(
+                    [rx.foreach(opciones, _opcion_fija)]
+                    if isinstance(opciones, rx.Var)
+                    else [_opcion_fija(opcion) for opcion in opciones]
+                ),
+                position="popper",
+                class_name="formulario-select-content",
+            ),
+            value=valor_select,
+            on_change=EstadoConsulta.cambiar_campo_formulario(campo),
+            style={
+                "width": "100%",
+                "max_width": "100%",
+                "min_width": "0",
+            },
+        ),
+        _error_campo(campo),
+        style={
+            "display": "flex",
+            "flex_direction": "column",
+            "gap": "0.25rem",
+            "min_width": "0",
+            "width": "100%",
+            "overflow_wrap": "anywhere",
+        },
+    )
+
+
+def _campo_extensible(
+    campo: str,
+    etiqueta: str,
+    opciones: Any,
+    *,
+    placeholder: str = "Selecciona una opción",
+    id_prefijo: str,
+) -> rx.Component:
+    entrada = _elegir(
+        EstadoConsulta.formulario_catalogo_entradas.contains(campo),
+        EstadoConsulta.formulario_catalogo_entradas[campo],
+        "",
+    )
+    error = _elegir(
+        EstadoConsulta.formulario_catalogo_errores.contains(campo),
+        EstadoConsulta.formulario_catalogo_errores[campo],
+        "",
+    )
+    return rx.el.div(
+        extensible_select(
+            opciones=opciones,
+            valor=EstadoConsulta.formulario_campos[campo],
+            etiqueta=etiqueta,
+            on_cambio=EstadoConsulta.cambiar_campo_formulario(campo),
+            on_agregar=EstadoConsulta.agregar_valor_catalogo(campo),
+            placeholder=placeholder,
+            entrada=entrada,
+            on_cambiar_entrada=EstadoConsulta.cambiar_entrada_catalogo(campo),
+            error=error,
+            texto_agregar_nuevo=TEXTO_AGREGAR_NUEVO,
+            id_prefijo=id_prefijo,
+        ),
+        _error_campo(campo),
+        style={
+            "min_width": "0",
+            "width": "100%",
+            "overflow_wrap": "anywhere",
+        },
+    )
+
+
+def _botones_formulario() -> rx.Component:
+    return rx.el.div(
+        rx.el.button(
+            TEXTO_CANCELAR,
+            type="button",
+            class_name="formulario-boton",
+            on_click=EstadoConsulta.cerrar_formulario,
+            style={
+                "min_height": "2.75rem",
+                "min_width": "2.75rem",
+                "padding": "0.5rem 1rem",
+                "border": f"1px solid {_VAR_BORDE_FUERTE}",
+                "border_radius": "8px",
+                "background_color": _VAR_SUPERFICIE,
+                "color": _VAR_TEXTO_PRINCIPAL,
+                "font_family": "inherit",
+                "font_size": "0.875rem",
+                "font_weight": "600",
+                "cursor": "pointer",
+            },
+        ),
+        rx.el.button(
+            TEXTO_GUARDAR,
+            type="button",
+            class_name="formulario-boton",
+            on_click=EstadoConsulta.guardar_formulario,
+            style={
+                "min_height": "2.75rem",
+                "min_width": "2.75rem",
+                "padding": "0.5rem 1.1rem",
+                "border": f"1px solid {_VAR_ACENTO}",
+                "border_radius": "8px",
+                "background_color": _VAR_ACENTO,
+                "color": _VAR_TEXTO_SOBRE_ACENTO,
+                "font_family": "inherit",
+                "font_size": "0.875rem",
+                "font_weight": "600",
+                "cursor": "pointer",
+            },
+        ),
+        style={
+            "display": "flex",
+            "justify_content": "flex-end",
+            "gap": "0.5rem",
+            "flex_wrap": "wrap",
+            "width": "100%",
+            "min_width": "0",
+            "margin_top": "0.5rem",
+        },
+    )
+
+
+def _dialogo(
+    titulo: Any,
+    descripcion: str,
+    cuerpo: rx.Component,
+    *,
+    id_prefijo: str,
+) -> rx.Component:
+    return rx.dialog.root(
+        rx.dialog.content(
+            rx.el.style(ESTILOS_FORMULARIO),
+            rx.el.div(
+                rx.dialog.title(
+                    titulo,
+                    style={
+                        "margin": "0",
+                        "color": _VAR_TEXTO_PRINCIPAL,
+                        "font_size": "1.0625rem",
+                        "font_weight": "700",
+                        "line_height": "1.3",
+                        "min_width": "0",
+                        "overflow_wrap": "anywhere",
+                    },
+                ),
+                rx.dialog.close(
+                    rx.el.button(
+                        TEXTO_CERRAR,
+                        type="button",
+                        class_name="formulario-cerrar",
+                        custom_attrs={"aria-label": "Cerrar formulario"},
+                        style={
+                            "min_height": "2.75rem",
+                            "min_width": "2.75rem",
+                            "flex_shrink": 0,
+                            "padding": "0.5rem 0.9rem",
+                            "border": f"1px solid {_VAR_BORDE_FUERTE}",
+                            "border_radius": "8px",
+                            "background_color": _VAR_SUPERFICIE,
+                            "color": _VAR_TEXTO_PRINCIPAL,
+                            "font_family": "inherit",
+                            "font_size": "0.875rem",
+                            "font_weight": "600",
+                            "cursor": "pointer",
+                        },
+                    )
+                ),
+                style={
+                    "display": "flex",
+                    "align_items": "flex-start",
+                    "justify_content": "space-between",
+                    "gap": "0.75rem",
+                    "width": "100%",
+                    "min_width": "0",
+                },
+            ),
+            rx.dialog.description(
+                descripcion,
+                style={
+                    "margin": "0 0 0.75rem",
+                    "color": _VAR_TEXTO_SECUNDARIO,
+                    "font_size": "0.875rem",
+                    "line_height": "1.35",
+                    "min_width": "0",
+                    "overflow_wrap": "anywhere",
+                },
+            ),
+            _error_general(),
+            cuerpo,
+            _botones_formulario(),
+            class_name="formulario-dialogo",
+            custom_attrs={
+                "role": "dialog",
+                "aria-modal": "true",
+                "aria-label": titulo,
+            },
+            style={
+                "width": "min(94vw, 44rem)",
+                "max_width": "94vw",
+                "min_width": "0",
+                "max_height": "88vh",
+                "overflow_y": "auto",
+                "overflow_x": "hidden",
+                "overflow_wrap": "anywhere",
+                "box_sizing": "border-box",
+                "padding": "1rem",
+                "border": f"1px solid {_VAR_BORDE}",
+                "border_radius": "10px",
+                "background_color": _VAR_SUPERFICIE,
+                "color": _VAR_TEXTO_PRINCIPAL,
+            },
+        ),
+        open=EstadoConsulta.formulario_abierto,
+        on_open_change=EstadoConsulta.cerrar_formulario,
+    )
+
+
+def formulario_reactivo() -> rx.Component:
+    """Formulario modal de creación/edición de reactivo con todos sus campos (RF-10, RF-23)."""
+    titulo = rx.cond(
+        EstadoConsulta.formulario_modo == "editar",
+        "Editar reactivo",
+        "Nuevo reactivo",
+    )
+    cuerpo = rx.el.div(
+        _input_texto("nombre", "Nombre", obligatorio=True),
+        _campo_extensible(
+            "zona",
+            "Zona",
+            EstadoConsulta.catalogo_zonas,
+            id_prefijo="formulario-zona",
+        ),
+        _campo_extensible(
+            "ubicacion",
+            "Ubicación",
+            EstadoConsulta.catalogo_ubicaciones,
+            id_prefijo="formulario-ubicacion",
+        ),
+        _campo_extensible(
+            "categoria",
+            "Categoría",
+            EstadoConsulta.catalogo_categorias_reactivo,
+            id_prefijo="formulario-categoria",
+        ),
+        _campo_extensible(
+            "recipiente",
+            "Recipiente",
+            EstadoConsulta.catalogo_recipientes,
+            id_prefijo="formulario-recipiente",
+        ),
+        _input_texto("marca", "Marca"),
+        _input_texto("formula", "Fórmula"),
+        _input_texto("etiqueta", "Etiqueta"),
+        _select_fijo("estado_fisico", "Estado físico", ESTADOS_FISICOS),
+        _input_texto("cantidad", "Cantidad", placeholder="Ej.: 2,5 o 1e3"),
+        _select_fijo("unidad", "Unidad", UNIDADES_CANTIDAD, placeholder="Sin unidad"),
+        _input_texto(
+            "concentracion_valor",
+            "Concentración",
+            placeholder="Ej.: 2,5 o 1e3",
+        ),
+        _select_fijo(
+            "concentracion_unidad",
+            "Unidad de concentración",
+            UNIDADES_CONCENTRACION,
+            placeholder="Sin unidad",
+        ),
+        _input_texto("nro_envases", "Número de envases"),
+        _select_fijo("nfpa_salud", "NFPA salud", OPCIONES_NFPA),
+        _select_fijo("nfpa_inflamabilidad", "NFPA inflamabilidad", OPCIONES_NFPA),
+        _select_fijo("nfpa_reactividad", "NFPA reactividad", OPCIONES_NFPA),
+        _campo_extensible(
+            "nfpa_especifico",
+            "Peligro específico",
+            EstadoConsulta.catalogo_nfpa_especifico,
+            placeholder="Sin dato",
+            id_prefijo="formulario-nfpa-especifico",
+        ),
+        _input_texto("stock_minimo", "Stock mínimo", placeholder="Ej.: 0,5 o 1e3"),
+        _area_texto("observaciones", "Observaciones"),
+        role="group",
+        custom_attrs={"aria-label": "Campos del reactivo"},
+        style={
+            "display": "grid",
+            "grid_template_columns": "repeat(auto-fit, minmax(min(100%, 14rem), 1fr))",
+            "gap": "0.75rem",
+            "width": "100%",
+            "max_width": "100%",
+            "min_width": "0",
+            "margin": "0.75rem 0",
+        },
+    )
+    return _dialogo(
+        titulo,
+        "Completa los datos del reactivo o muestra. Los campos con * son obligatorios.",
+        cuerpo,
+        id_prefijo="formulario-reactivo",
+    )
+
+
+def formulario_biblioteca() -> rx.Component:
+    """Formulario modal de creación/edición de Biblioteca, sin campos de reactivo (RF-11)."""
+    titulo = rx.cond(
+        EstadoConsulta.formulario_modo == "editar",
+        "Editar material bibliográfico",
+        "Nuevo material bibliográfico",
+    )
+    cuerpo = rx.el.div(
+        _input_texto("titulo", "Título", obligatorio=True),
+        _input_texto("autor", "Autor"),
+        _campo_extensible(
+            "categoria",
+            "Categoría",
+            EstadoConsulta.catalogo_categorias_biblioteca,
+            id_prefijo="formulario-categoria-biblioteca",
+        ),
+        _input_texto("codigo", "Código"),
+        role="group",
+        custom_attrs={"aria-label": "Campos del material bibliográfico"},
+        style={
+            "display": "grid",
+            "grid_template_columns": "repeat(auto-fit, minmax(min(100%, 14rem), 1fr))",
+            "gap": "0.75rem",
+            "width": "100%",
+            "max_width": "100%",
+            "min_width": "0",
+            "margin": "0.75rem 0",
+        },
+    )
+    return _dialogo(
+        titulo,
+        "Completa los datos del material bibliográfico. Los campos con * son obligatorios.",
+        cuerpo,
+        id_prefijo="formulario-biblioteca",
+    )

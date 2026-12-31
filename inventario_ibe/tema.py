@@ -1,6 +1,6 @@
 """Módulo puro de tema claro/oscuro/sistema (RF-2, RF-3, RF-5, RF-7 a RF-10, RF-21, RF-24).
 
-Centraliza la lista cerrada de 29 tokens semánticos con sus valores para el modo
+Centraliza la lista cerrada de 35 tokens semánticos con sus valores para el modo
 claro y el modo oscuro (paleta neutra sobria tipo slate), los colores estándar
 NFPA 704 fijos, la normalización/resolución de la preferencia de tema, la
 generación de variables CSS para `:root`/`html.dark`, el script cliente inicial
@@ -29,7 +29,7 @@ ETIQUETAS_TEMA = {
     "system": "Sistema",
 }
 
-#: Lista cerrada de 29 tokens semánticos en el orden del plan (RF-21).
+#: Lista cerrada de 35 tokens semánticos en el orden del plan (RF-21 y spec 004).
 TOKENS_TEMA = (
     "fondo_pagina",
     "superficie",
@@ -60,9 +60,15 @@ TOKENS_TEMA = (
     "nfpa_ausente_texto",
     "nfpa_ausente_borde",
     "placa_logos_fondo",
+    "alerta_ambar_fondo",
+    "alerta_ambar_texto",
+    "alerta_ambar_borde",
+    "alerta_rojo_fondo",
+    "alerta_rojo_texto",
+    "alerta_rojo_borde",
 )
 
-#: Valores de los 29 tokens en modo claro (paleta de la spec 002).
+#: Valores de los 35 tokens en modo claro (paleta de la spec 002 y alertas 004).
 PALETA_CLARA = {
     "fondo_pagina": "#F3F4F6",
     "superficie": "#FFFFFF",
@@ -93,9 +99,15 @@ PALETA_CLARA = {
     "nfpa_ausente_texto": "#374151",
     "nfpa_ausente_borde": "#6B7280",
     "placa_logos_fondo": "#FFFFFF",
+    "alerta_ambar_fondo": "#FEF3C7",
+    "alerta_ambar_texto": "#78350F",
+    "alerta_ambar_borde": "#B45309",
+    "alerta_rojo_fondo": "#FEE2E2",
+    "alerta_rojo_texto": "#7F1D1D",
+    "alerta_rojo_borde": "#B91C1C",
 }
 
-#: Valores de los 29 tokens en modo oscuro (paleta neutra sobria tipo slate).
+#: Valores de los 35 tokens en modo oscuro (paleta neutra sobria tipo slate).
 PALETA_OSCURA = {
     "fondo_pagina": "#0F172A",
     "superficie": "#1E293B",
@@ -126,6 +138,12 @@ PALETA_OSCURA = {
     "nfpa_ausente_texto": "#F3F4F6",
     "nfpa_ausente_borde": "#9CA3AF",
     "placa_logos_fondo": "#F8FAFC",
+    "alerta_ambar_fondo": "#422006",
+    "alerta_ambar_texto": "#FDE68A",
+    "alerta_ambar_borde": "#F59E0B",
+    "alerta_rojo_fondo": "#450A0A",
+    "alerta_rojo_texto": "#FEE2E2",
+    "alerta_rojo_borde": "#F87171",
 }
 
 #: Colores estándar NFPA 704 fijos e invariantes en ambos modos (RF-24).
@@ -241,9 +259,9 @@ def _bloque_css(
 def variables_css() -> str:
     """Genera el CSS determinista de tokens para modo claro y modo oscuro (RF-21).
 
-    Incluye ``:root`` con los 29 tokens claros, los colores NFPA fijos y
-    ``html.dark`` con los 29 tokens oscuros. Los neutros NFPA de ausencia son
-    tokens adaptables dentro de los 29 y se sobrescriben en ``html.dark``.
+    Incluye ``:root`` con los 35 tokens claros, los colores NFPA fijos y
+    ``html.dark`` con los 35 tokens oscuros. Los neutros NFPA de ausencia son
+    tokens adaptables dentro de los 35 y se sobrescriben en ``html.dark``.
     """
     claro = _bloque_css(":root", PALETA_CLARA, "light", incluir_nfpa=True)
     oscuro = _bloque_css("html.dark", PALETA_OSCURA, "dark")
@@ -267,7 +285,8 @@ def script_tema_inicial() -> str:
     original sin alterar su comportamiento. Tras leer y sanear el valor inicial,
     envuelve también ``Storage.prototype.getItem`` para que una lectura de
     ``theme`` con valor inválido devuelva ``"system"`` al proveedor aunque la
-    escritura de saneo haya fallado, evitando su ``console.error``.
+    escritura de saneo haya fallado, y para que un fallo de lectura devuelva
+    ``null`` en lugar de propagar la excepción, evitando su ``console.error``.
     """
     return """(function () {
   "use strict";
@@ -320,7 +339,12 @@ def script_tema_inicial() -> str:
     ) {
       var getItemOriginal = protoLectura.getItem;
       var getItemSeguro = function (claveConsulta) {
-        var valor = getItemOriginal.apply(this, arguments);
+        var valor;
+        try {
+          valor = getItemOriginal.apply(this, arguments);
+        } catch (error) {
+          return null;
+        }
         if (
           claveConsulta === "theme" &&
           valor !== null &&

@@ -265,10 +265,11 @@ def test_bloques_detalle_reactivo_tiene_16_bloques_en_orden() -> None:
         "nfpa_inflamabilidad": 0,
         "nfpa_reactividad": 1,
         "nfpa_especifico": "Corrosivo",
+        "stock_minimo": 1.5,
         "observaciones": "Conservar en frío",
     }
     bloques = bloques_detalle_reactivo(reactivo)
-    assert len(bloques) == 16
+    assert len(bloques) == 17
     assert bloques == [
         ("Nombre", "Ácido clorhídrico"),
         ("Fórmula", "HCl"),
@@ -283,6 +284,7 @@ def test_bloques_detalle_reactivo_tiene_16_bloques_en_orden() -> None:
         ("Concentración", "2.5 mM"),
         ("Recipiente", "Frasco"),
         ("Número de envases", "2"),
+        ("Stock mínimo", "1.5"),
         ("NFPA 704", "Salud: 3; Inflamabilidad: 0; Reactividad: 1"),
         ("Peligro específico", "Corrosivo"),
         ("Observaciones", "Conservar en frío"),
@@ -293,7 +295,7 @@ def test_bloques_detalle_reactivo_tiene_16_bloques_en_orden() -> None:
 
 def test_bloques_detalle_reactivo_campos_ausentes_son_sin_dato() -> None:
     bloques = dict(bloques_detalle_reactivo({"id": 7}))
-    assert len(bloques) == 16
+    assert len(bloques) == 17
     assert bloques.pop("NFPA 704") == (
         "Salud: Sin dato; Inflamabilidad: Sin dato; Reactividad: Sin dato"
     )

@@ -28,6 +28,7 @@ import reflex as rx
 
 from inventario_ibe import branding
 from inventario_ibe.components.marca import marca
+from inventario_ibe.components.selector_responsable import selector_responsable
 from inventario_ibe.components.selector_tema import selector_tema
 
 #: Ancho CSS de la barra lateral en escritorio.
@@ -78,7 +79,13 @@ html.dark .placa-logos [data-marca-fallback] {{
   outline: 2px solid {_TEMA_ANILLO_FOCO};
   outline-offset: 2px;
 }}
+.layout-aviso-responsable {{
+  display: none;
+}}
 @media (max-width: {UMBRAL_MOVIL}px) {{
+  .layout-aviso-responsable {{
+    display: block;
+  }}
   .layout-sidebar {{ display: none !important; }}
   .layout-barra-superior {{ display: flex !important; }}
   .layout-contenido {{
@@ -233,8 +240,9 @@ def navegacion_secciones(
     conteo_reactivos: Any,
     conteo_biblioteca: Any,
     on_seleccionar: Any,
+    conteo_historial: Any = None,
 ) -> list[rx.Component]:
-    """Botones de navegación entre «Reactivos y Muestras» y «Biblioteca» (RF-5)."""
+    """Botones de navegación de las tres secciones con su conteo global (RF-5)."""
     return [
         _boton_seccion(
             "Reactivos y Muestras",
@@ -248,6 +256,12 @@ def navegacion_secciones(
             seccion_activa == "biblioteca",
             on_seleccionar("biblioteca"),
         ),
+        _boton_seccion(
+            "Historial de Cambios",
+            conteo_historial,
+            seccion_activa == "historial",
+            on_seleccionar("historial"),
+        ),
     ]
 
 
@@ -256,14 +270,23 @@ def barra_lateral(
     conteo_reactivos: Any,
     conteo_biblioteca: Any,
     on_seleccionar: Any,
+    *,
+    conteo_historial: Any = None,
+    responsables: Any = None,
+    responsable_valor: Any = None,
+    responsable_entrada: Any = None,
+    responsable_error: Any = None,
+    on_seleccionar_responsable: Any = None,
+    on_cambiar_responsable_entrada: Any = None,
+    on_agregar_responsable: Any = None,
 ) -> rx.Component:
     """Barra lateral fija de escritorio (RF-1, RF-5, RF-12, RF-13).
 
-    Orden: logos sobre placa, título, navegación y pie con selector completo y
-    subtítulo institucional. Se oculta a 768 px o menos mediante CSS; el
-    comportamiento móvil lo cubren `barra_superior_movil` y `drawer_movil`.
-    El pie usa `margin-top: auto`; si falta altura, la barra lateral hace scroll
-    interno sin desplazar la página.
+    Orden: logos sobre placa, título, navegación y pie con selector de
+    responsable, selector completo de tema y subtítulo institucional. Se oculta a
+    768 px o menos mediante CSS; el comportamiento móvil lo cubren
+    `barra_superior_movil` y `drawer_movil`. El pie usa `margin-top: auto`; si
+    falta altura, la barra lateral hace scroll interno sin desplazar la página.
     """
     return rx.el.aside(
         rx.el.div(
@@ -296,6 +319,7 @@ def barra_lateral(
                 conteo_reactivos,
                 conteo_biblioteca,
                 on_seleccionar,
+                conteo_historial=conteo_historial,
             ),
             custom_attrs={"aria-label": "Secciones del inventario"},
             style={
@@ -308,6 +332,16 @@ def barra_lateral(
             },
         ),
         rx.el.div(
+            selector_responsable(
+                responsables=responsables,
+                valor=responsable_valor,
+                on_seleccionar=on_seleccionar_responsable,
+                entrada=responsable_entrada,
+                on_cambiar_entrada=on_cambiar_responsable_entrada,
+                on_agregar=on_agregar_responsable,
+                error=responsable_error,
+                id_prefijo="responsable-sidebar",
+            ),
             selector_tema(compacto=False),
             rx.el.p(
                 branding.SUBTITULO_INSTITUCIONAL,
@@ -435,6 +469,15 @@ def drawer_movil(
     conteo_biblioteca: Any,
     on_seleccionar: Any,
     on_cerrar: Any,
+    *,
+    conteo_historial: Any = None,
+    responsables: Any = None,
+    responsable_valor: Any = None,
+    responsable_entrada: Any = None,
+    responsable_error: Any = None,
+    on_seleccionar_responsable: Any = None,
+    on_cambiar_responsable_entrada: Any = None,
+    on_agregar_responsable: Any = None,
 ) -> rx.Component:
     """Panel lateral desplegable de móvil, sin selector de tema (RF-7, RF-15, RF-20).
 
@@ -482,6 +525,25 @@ def drawer_movil(
             conteo_reactivos,
             conteo_biblioteca,
             on_seleccionar,
+            conteo_historial=conteo_historial,
+        ),
+        rx.el.div(
+            selector_responsable(
+                responsables=responsables,
+                valor=responsable_valor,
+                on_seleccionar=on_seleccionar_responsable,
+                entrada=responsable_entrada,
+                on_cambiar_entrada=on_cambiar_responsable_entrada,
+                on_agregar=on_agregar_responsable,
+                error=responsable_error,
+                id_prefijo="responsable-drawer",
+            ),
+            style={
+                "width": "100%",
+                "min_width": "0",
+                "padding_top": "0.75rem",
+                "border_top": f"1px solid {_TEMA_BORDE}",
+            },
         ),
         custom_attrs={"aria-label": "Secciones del inventario"},
         style={
@@ -536,11 +598,21 @@ def estructura_consulta(
     on_abrir_drawer: Any,
     on_cerrar_drawer: Any,
     contenido_seccion: rx.Component | None = None,
+    *,
+    conteo_historial: Any = None,
+    responsables: Any = None,
+    responsable_valor: Any = None,
+    responsable_entrada: Any = None,
+    responsable_error: Any = None,
+    on_seleccionar_responsable: Any = None,
+    on_cambiar_responsable_entrada: Any = None,
+    on_agregar_responsable: Any = None,
 ) -> rx.Component:
-    """Estructura completa de la página de consulta (RF-5, RF-7, RF-12 a RF-15).
+    """Estructura completa de la página de consulta (RF-1 a RF-7, RF-12 a RF-15).
 
     Compone la barra lateral de escritorio, la barra superior y el drawer de
-    móvil, y el contenido de la sección activa. Los estilos responsivos
+    móvil, y el contenido de la sección activa. El selector de responsable se
+    monta en el pie de la barra lateral y en el drawer. Los estilos responsivos
     alternan entre `.layout-sidebar` y `.layout-barra-superior` según el ancho
     de la ventana: solo una versión del selector queda visible y accesible.
     """
@@ -551,6 +623,14 @@ def estructura_consulta(
         conteo_reactivos,
         conteo_biblioteca,
         on_seleccionar_seccion,
+        conteo_historial=conteo_historial,
+        responsables=responsables,
+        responsable_valor=responsable_valor,
+        responsable_entrada=responsable_entrada,
+        responsable_error=responsable_error,
+        on_seleccionar_responsable=on_seleccionar_responsable,
+        on_cambiar_responsable_entrada=on_cambiar_responsable_entrada,
+        on_agregar_responsable=on_agregar_responsable,
     )
     superior = barra_superior_movil(drawer_abierto, on_abrir_drawer)
     panel = drawer_movil(
@@ -560,6 +640,14 @@ def estructura_consulta(
         conteo_biblioteca,
         on_seleccionar_seccion,
         on_cerrar_drawer,
+        conteo_historial=conteo_historial,
+        responsables=responsables,
+        responsable_valor=responsable_valor,
+        responsable_entrada=responsable_entrada,
+        responsable_error=responsable_error,
+        on_seleccionar_responsable=on_seleccionar_responsable,
+        on_cambiar_responsable_entrada=on_cambiar_responsable_entrada,
+        on_agregar_responsable=on_agregar_responsable,
     )
 
     return rx.el.div(
@@ -568,6 +656,34 @@ def estructura_consulta(
         superior,
         panel,
         rx.el.main(
+            rx.cond(
+                responsable_error,
+                rx.el.div(
+                    rx.el.p(
+                        responsable_error,
+                        role="alert",
+                        style={
+                            "margin": "0",
+                            "color": _TEMA_TEXTO_PRINCIPAL,
+                            "font_size": "0.875rem",
+                            "font_weight": "600",
+                            "min_width": "0",
+                            "overflow_wrap": "anywhere",
+                        },
+                    ),
+                    class_name="layout-aviso-responsable",
+                    style={
+                        "margin": "0.75rem 1rem 0",
+                        "padding": "0.6rem 0.75rem",
+                        "background_color": "var(--tema-estado-error-fondo, #FEF2F2)",
+                        "border": "1px solid var(--tema-estado-error-borde, #B91C1C)",
+                        "border_radius": "8px",
+                        "box_sizing": "border-box",
+                        "min_width": "0",
+                    },
+                ),
+                rx.fragment(),
+            ),
             seccion,
             custom_attrs={"aria-label": "Contenido de la sección"},
             class_name="layout-contenido",
@@ -576,7 +692,9 @@ def estructura_consulta(
                 "max_width": "100%",
                 "min_width": "0",
                 "margin": "0",
-                "padding": "0",
+                # Reserva espacio inferior para que la marca fija de Reflex no
+                # tape la paginación ni otros controles al final de la página.
+                "padding": "0 0 4rem",
                 "box_sizing": "border-box",
                 "overflow_wrap": "anywhere",
             },

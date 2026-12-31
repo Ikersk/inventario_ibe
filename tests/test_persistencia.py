@@ -36,6 +36,7 @@ REACTIVOS_ANTERIORES = [
         "nfpa_inflamabilidad": 1,
         "nfpa_reactividad": 0,
         "nfpa_especifico": "Corrosivo",
+        "stock_minimo": None,
         "_fila": 8,
     }
 ]
@@ -70,6 +71,7 @@ REACTIVOS_NUEVOS = [
         "nfpa_inflamabilidad": 0,
         "nfpa_reactividad": 2,
         "nfpa_especifico": None,
+        "stock_minimo": None,
         "_fila": 21,
     },
     {
@@ -92,6 +94,7 @@ REACTIVOS_NUEVOS = [
         "nfpa_inflamabilidad": None,
         "nfpa_reactividad": None,
         "nfpa_especifico": None,
+        "stock_minimo": None,
         "_fila": 22,
     },
 ]

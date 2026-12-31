@@ -192,6 +192,30 @@ def test_matriz_rnf2_estados_vacio_error_y_nfpa_ausente(modo: str) -> None:
     )
 
 
+@pytest.mark.parametrize("modo", ["light", "dark"])
+def test_matriz_rnf4_alertas_ambar_y_rojo(modo: str) -> None:
+    tokens = tema.tokens_de(modo)
+    for grupo in ("ambar", "rojo"):
+        _afirmar(
+            tokens[f"alerta_{grupo}_texto"],
+            tokens[f"alerta_{grupo}_fondo"],
+            UMBRAL_TEXTO,
+            f"{modo}: alerta_{grupo}_texto sobre alerta_{grupo}_fondo",
+        )
+        _afirmar(
+            tokens[f"alerta_{grupo}_borde"],
+            tokens[f"alerta_{grupo}_fondo"],
+            UMBRAL_COMPONENTE,
+            f"{modo}: alerta_{grupo}_borde frente a alerta_{grupo}_fondo",
+        )
+        _afirmar(
+            tokens[f"alerta_{grupo}_borde"],
+            tokens["superficie"],
+            UMBRAL_COMPONENTE,
+            f"{modo}: alerta_{grupo}_borde frente a superficie",
+        )
+
+
 def test_colores_nfpa_fijos_conservan_contraste_en_ambos_modos() -> None:
     colores = tema.COLORES_NFPA
     assert colores["salud"]["texto"] == "#FFFFFF"

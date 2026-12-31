@@ -19,7 +19,16 @@ COMPONENTES = RAIZ / "inventario_ibe" / "components"
 PAGINAS = RAIZ / "inventario_ibe" / "paginas"
 ARCHIVO_TEMA = RAIZ / "inventario_ibe" / "tema.py"
 
-REUTILIZABLES = ("marca.py", "nfpa_badge.py", "data_table_shell.py")
+REUTILIZABLES = (
+    "marca.py",
+    "nfpa_badge.py",
+    "data_table_shell.py",
+    "selector_responsable.py",
+    "historial.py",
+    "extensible_select.py",
+    "dialogo_confirmacion.py",
+    "alerta_stock.py",
+)
 APLICACION = (
     "layout.py",
     "kpi.py",
@@ -125,8 +134,8 @@ def _variables_de_bloque(bloque: str) -> dict[str, str]:
 
 
 def test_tema_define_los_29_tokens_en_css_claro_y_oscuro() -> None:
-    assert len(tema.TOKENS_TEMA) == 29
-    assert len(set(tema.TOKENS_TEMA)) == 29
+    assert len(tema.TOKENS_TEMA) == 35
+    assert len(set(tema.TOKENS_TEMA)) == 35
     assert tuple(tema.PALETA_CLARA.keys()) == tema.TOKENS_TEMA
     assert tuple(tema.PALETA_OSCURA.keys()) == tema.TOKENS_TEMA
 

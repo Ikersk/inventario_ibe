@@ -205,6 +205,7 @@ def _esquema_reactivo_objetivo_esperado() -> list[tuple[str, str, int, int]]:
         ("nfpa_inflamabilidad", "INTEGER", 0, 0),
         ("nfpa_reactividad", "INTEGER", 0, 0),
         ("nfpa_especifico", "VARCHAR", 0, 0),
+        ("stock_minimo", "DOUBLE", 0, 0),
     ]
 
 

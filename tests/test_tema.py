@@ -46,6 +46,12 @@ TOKENS_CERRADOS = (
     "nfpa_ausente_texto",
     "nfpa_ausente_borde",
     "placa_logos_fondo",
+    "alerta_ambar_fondo",
+    "alerta_ambar_texto",
+    "alerta_ambar_borde",
+    "alerta_rojo_fondo",
+    "alerta_rojo_texto",
+    "alerta_rojo_borde",
 )
 
 VARIABLES_TOKENS = tuple(f"--tema-{nombre.replace('_', '-')}" for nombre in TOKENS_CERRADOS)
@@ -175,8 +181,8 @@ def test_resolver_modo_normaliza_preferencia_invalida_como_system(
 
 
 def test_lista_cerrada_de_29_tokens_en_ambas_paletas() -> None:
-    assert len(TOKENS_CERRADOS) == 29
-    assert len(tema.TOKENS_TEMA) == 29
+    assert len(TOKENS_CERRADOS) == 35
+    assert len(tema.TOKENS_TEMA) == 35
     assert tema.TOKENS_TEMA == TOKENS_CERRADOS
     assert tuple(tema.PALETA_CLARA.keys()) == TOKENS_CERRADOS
     assert tuple(tema.PALETA_OSCURA.keys()) == TOKENS_CERRADOS
@@ -348,6 +354,7 @@ def test_script_tema_inicial_enmascara_lectura_invalida_ante_fallo_escritura() -
     assert "protoLectura.getItem" in script
     assert "!protoLectura.getItem.__temaSeguro" in script
     assert "getItemOriginal.apply(this, arguments)" in script
+    assert "return null;" in script
     assert 'claveConsulta === "theme"' in script
     assert 'return "system"' in script
     assert "getItemSeguro.__temaSeguro = true" in script

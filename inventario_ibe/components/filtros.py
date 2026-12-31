@@ -310,6 +310,63 @@ def interruptor_riesgo_alto(
     )
 
 
+def interruptor_solo_stock_bajo(
+    activo: Any,
+    on_change: Any,
+    *,
+    etiqueta: str = "Solo stock bajo",
+    id_switch: str = "filtro-solo-stock-bajo",
+) -> rx.Component:
+    """Interruptor «Solo stock bajo» con `aria-checked` (RF-26, RNF-4).
+
+    Args:
+        activo: Booleano o `Var` con el estado del filtro.
+        on_change: Handler que recibe el nuevo estado booleano.
+        etiqueta: Texto visible del interruptor.
+        id_switch: Identificador HTML para asociar la etiqueta.
+    """
+    aria_checked = _elegir(activo, "true", "false")
+    return rx.el.div(
+        rx.switch(
+            id=id_switch,
+            checked=activo,
+            on_change=on_change,
+            class_name="filtro-switch",
+            custom_attrs={
+                "aria-label": etiqueta,
+                "aria-checked": aria_checked,
+            },
+            style={
+                "min_width": "2.75rem",
+                "min_height": "2.75rem",
+                "flex_shrink": 0,
+                "cursor": "pointer",
+            },
+        ),
+        rx.el.label(
+            etiqueta,
+            html_for=id_switch,
+            style={
+                "color": _TEMA_TEXTO_PRINCIPAL,
+                "font_size": "0.875rem",
+                "font_weight": "600",
+                "min_width": "0",
+                "overflow_wrap": "anywhere",
+                "cursor": "pointer",
+            },
+        ),
+        style={
+            "display": "flex",
+            "align_items": "center",
+            "gap": "0.5rem",
+            "width": "100%",
+            "min_width": "0",
+            "min_height": "2.75rem",
+            "overflow_wrap": "anywhere",
+        },
+    )
+
+
 def boton_limpiar_filtros(
     on_click: Any,
     *,

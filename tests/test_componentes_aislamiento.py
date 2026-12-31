@@ -18,6 +18,11 @@ ARCHIVOS = {
     "marca": COMPONENTES / "marca.py",
     "nfpa_badge": COMPONENTES / "nfpa_badge.py",
     "data_table_shell": COMPONENTES / "data_table_shell.py",
+    "selector_responsable": COMPONENTES / "selector_responsable.py",
+    "historial": COMPONENTES / "historial.py",
+    "extensible_select": COMPONENTES / "extensible_select.py",
+    "dialogo_confirmacion": COMPONENTES / "dialogo_confirmacion.py",
+    "alerta_stock": COMPONENTES / "alerta_stock.py",
 }
 
 #: Módulos del proyecto de los que los componentes reutilizables no deben depender.
@@ -89,6 +94,53 @@ def test_api_publica_minima_de_cada_componente() -> None:
     assert {"salud", "inflamabilidad", "reactividad", "especifico"} <= argumentos_nfpa
     argumentos_tabla = _argumentos_funcion("data_table_shell", "data_table_shell")
     assert {"columnas", "filas", "on_row_click"} <= argumentos_tabla
+    argumentos_responsable = _argumentos_funcion(
+        "selector_responsable", "selector_responsable"
+    )
+    assert {
+        "responsables",
+        "valor",
+        "on_seleccionar",
+        "entrada",
+        "on_cambiar_entrada",
+        "on_agregar",
+        "error",
+    } <= argumentos_responsable
+    argumentos_historial = _argumentos_funcion("historial", "historial")
+    assert {
+        "filas",
+        "cargado",
+        "error",
+        "pagina",
+        "total_paginas",
+        "hay_anterior",
+        "hay_siguiente",
+        "on_anterior",
+        "on_siguiente",
+    } <= argumentos_historial
+    argumentos_extensible = _argumentos_funcion(
+        "extensible_select", "extensible_select"
+    )
+    assert {
+        "opciones",
+        "valor",
+        "etiqueta",
+        "on_cambio",
+        "on_agregar",
+        "placeholder",
+    } <= argumentos_extensible
+    argumentos_dialogo = _argumentos_funcion(
+        "dialogo_confirmacion", "dialogo_confirmacion"
+    )
+    assert {
+        "abierto",
+        "titulo",
+        "mensaje",
+        "on_confirmar",
+        "on_cancelar",
+    } <= argumentos_dialogo
+    argumentos_alerta = _argumentos_funcion("alerta_stock", "alerta_stock")
+    assert "estado" in argumentos_alerta
 
 
 def test_ningun_componente_importa_modulos_del_inventario() -> None:
@@ -159,7 +211,16 @@ def test_init_exporta_los_componentes_reutilizables() -> None:
                                 elemento.value, str
                             ):
                                 exportados.add(elemento.value)
-    assert {"marca", "nfpa_badge", "data_table_shell"} <= exportados
+    assert {
+        "marca",
+        "nfpa_badge",
+        "data_table_shell",
+        "selector_responsable",
+        "historial",
+        "extensible_select",
+        "dialogo_confirmacion",
+        "alerta_stock",
+    } <= exportados
 
 
 def test_esta_prueba_no_importa_reflex_ni_componentes() -> None:

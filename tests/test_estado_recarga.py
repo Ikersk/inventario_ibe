@@ -18,6 +18,7 @@ RAIZ = Path(__file__).resolve().parents[1]
 
 _SCRIPT = r"""
 import os
+from pathlib import Path
 
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
@@ -27,6 +28,7 @@ from inventario_ibe.estado import EstadoConsulta
 from inventario_ibe.models import MaterialBibliografico, Reactivo
 
 ruta = os.environ["INVENTARIO_BD_PRUEBA"]
+db.RUTA_BD_POR_DEFECTO = Path(ruta)
 db.init_db(ruta)
 motor = db.engine(ruta)
 fabrica = db.fabrica_sesiones(motor)

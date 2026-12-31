@@ -35,6 +35,7 @@ CAMPOS_REACTIVO = {
     "nfpa_inflamabilidad",
     "nfpa_reactividad",
     "nfpa_especifico",
+    "stock_minimo",
 }
 
 CAMPOS_BIBLIOGRAFIA = {"id", "titulo", "autor", "categoria", "codigo", "estado_prestamo"}
@@ -71,7 +72,7 @@ def test_columnas_coinciden_con_la_spec() -> None:
 def test_tipos_y_nulabilidad_de_campos_estructurados() -> None:
     columnas = Base.metadata.tables["reactivo"].columns
 
-    for nombre in ("cantidad", "concentracion_valor"):
+    for nombre in ("cantidad", "concentracion_valor", "stock_minimo"):
         assert isinstance(columnas[nombre].type, Float)
         assert columnas[nombre].nullable is True
 
@@ -175,6 +176,7 @@ def test_campos_opcionales_admiten_nulo(bd: tuple[Engine, sessionmaker[Session]]
             "nfpa_inflamabilidad",
             "nfpa_reactividad",
             "nfpa_especifico",
+            "stock_minimo",
         ):
             assert getattr(reactivo, campo) is None
         assert reactivo.nombre == "Solo obligatorios"

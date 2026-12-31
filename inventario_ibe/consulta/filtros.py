@@ -18,6 +18,7 @@ from inventario_ibe.consulta.normalizacion import (
     normalizar_consulta,
     plegar_texto,
 )
+from inventario_ibe.gestion.alertas import estado_alerta
 
 #: Orden canónico de las zonas de Reactivos en tarjetas KPI y selector agrupado.
 ZONAS_REACTIVOS: tuple[str, ...] = ("Estantes", "Nevera", "Mesón 3 central")
@@ -25,6 +26,7 @@ ZONAS_REACTIVOS: tuple[str, ...] = ("Estantes", "Nevera", "Mesón 3 central")
 #: Secciones navegables de la consulta.
 SECCION_REACTIVOS = "reactivos"
 SECCION_BIBLIOTECA = "biblioteca"
+SECCION_HISTORIAL = "historial"
 
 TOTAL_REACTIVOS = "Total de reactivos"
 TOTAL_BIBLIOTECA = "Total de Biblioteca"
@@ -44,12 +46,13 @@ _CANONICO_ZONA: dict[str, str] = {
 
 @dataclass(frozen=True)
 class FiltrosReactivos:
-    """Estado de filtros y página de «Reactivos y Muestras» (RF-8)."""
+    """Estado de filtros y página de «Reactivos y Muestras» (RF-8, RF-26)."""
 
     busqueda: str = ""
     zona: str | None = None
     ubicacion: str | None = None
     riesgo_alto: bool = False
+    solo_stock_bajo: bool = False
     pagina: int = 1
 
 
@@ -143,6 +146,8 @@ def filtrar_reactivos(
         if ubicacion is not None and _clave_filtro(reactivo.get("ubicacion")) != ubicacion:
             continue
         if filtros.riesgo_alto and not es_riesgo_alto(reactivo):
+            continue
+        if filtros.solo_stock_bajo and estado_alerta(reactivo) is None:
             continue
         resultados.append(reactivo)
 
@@ -445,6 +450,13 @@ def establecer_riesgo_alto(
 ) -> FiltrosReactivos:
     """Activa o desactiva «Riesgo alto NFPA 704» y vuelve a la página 1 (RF-22, RF-28)."""
     return replace(filtros, riesgo_alto=bool(activo), pagina=1)
+
+
+def establecer_solo_stock_bajo(
+    filtros: FiltrosReactivos, activo: bool
+) -> FiltrosReactivos:
+    """Activa o desactiva «Solo stock bajo» y vuelve a la página 1 (RF-26, RF-28)."""
+    return replace(filtros, solo_stock_bajo=bool(activo), pagina=1)
 
 
 def ir_a_pagina_reactivos(

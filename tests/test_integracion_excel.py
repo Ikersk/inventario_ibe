@@ -71,7 +71,11 @@ def test_integracion_excel_real_persiste_conteos_literalidad_y_reproducibilidad(
     }
     assert len(resultado.reactivos) == 493
     assert len(resultado.bibliografia) == 79
-    assert set(CAMPOS_REACTIVO) == set(Reactivo.__table__.columns.keys()) - {"id"}
+    # `stock_minimo` se añade con la spec 004 y no procede del libro de Excel.
+    assert set(CAMPOS_REACTIVO) == set(Reactivo.__table__.columns.keys()) - {
+        "id",
+        "stock_minimo",
+    }
     assert set(CAMPOS_BIBLIOGRAFIA) == (
         set(MaterialBibliografico.__table__.columns.keys()) - {"id"}
     )
@@ -153,6 +157,7 @@ def test_integracion_excel_real_persiste_conteos_literalidad_y_reproducibilidad(
         if reactivo.zona in {"Estantes", "Nevera"}
     )
     assert all(libro.estado_prestamo == "disponible" for libro in biblioteca_guardada)
+    assert all(reactivo.stock_minimo is None for reactivo in reactivos_guardados)
 
     registros_procesados = sorted(
         (tuple(registro[campo] for campo in CAMPOS_REACTIVO) for registro in resultado.reactivos),

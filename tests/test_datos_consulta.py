@@ -44,6 +44,7 @@ COLUMNAS_REACTIVO = (
     "nfpa_inflamabilidad",
     "nfpa_reactividad",
     "nfpa_especifico",
+    "stock_minimo",
 )
 
 COLUMNAS_BIBLIOTECA = (
@@ -76,6 +77,7 @@ REACTIVO_MINIMO = {
     "nfpa_inflamabilidad": None,
     "nfpa_reactividad": None,
     "nfpa_especifico": None,
+    "stock_minimo": None,
 }
 
 REACTIVO_COMPLETO = {
@@ -99,6 +101,7 @@ REACTIVO_COMPLETO = {
     "nfpa_inflamabilidad": 0,
     "nfpa_reactividad": 1,
     "nfpa_especifico": "Corrosivo",
+    "stock_minimo": 50.0,
 }
 
 LIBRO_MINIMO = {
@@ -191,6 +194,7 @@ def test_cargar_reactivos_devuelve_dicts_planos_con_todas_las_claves(
     assert isinstance(completo["nfpa_salud"], int)
     assert isinstance(completo["nfpa_inflamabilidad"], int)
     assert isinstance(completo["nfpa_reactividad"], int)
+    assert isinstance(completo["stock_minimo"], float)
     assert isinstance(completo["nombre"], str)
     assert resultado[0]["ubicacion"] is None
     assert resultado[0]["formula"] is None

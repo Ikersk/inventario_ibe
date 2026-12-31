@@ -14,6 +14,7 @@ import reflex as rx
 
 from inventario_ibe.components.data_table_shell import ColumnaTabla, data_table_shell
 from inventario_ibe.components.ficha_detalle import ficha_detalle
+from inventario_ibe.components.formulario import formulario_biblioteca
 from inventario_ibe.components.filtros import (
     ESTILOS_FILTROS,
     barra_busqueda,
@@ -33,8 +34,11 @@ TEXTO_SIN_RESULTADOS_BIBLIOTECA = (
 )
 
 # Tokens de la paleta de tema con reserva clara (RF-19, RF-21, RF-23).
+_TEMA_TEXTO_PRINCIPAL = "var(--tema-texto-principal, #111827)"
 _TEMA_TEXTO_SECUNDARIO = "var(--tema-texto-secundario, #4B5563)"
 _TEMA_TEXTO_SOBRE_ACENTO = "var(--tema-texto-sobre-acento, #FFFFFF)"
+_TEMA_SUPERFICIE = "var(--tema-superficie, #FFFFFF)"
+_TEMA_BORDE_FUERTE = "var(--tema-borde-fuerte, #6B7280)"
 _TEMA_ACENTO = "var(--tema-acento, #1D4ED8)"
 _TEMA_ESTADO_VACIO_FONDO = "var(--tema-estado-vacio-fondo, #F9FAFB)"
 _TEMA_ESTADO_VACIO_BORDE = "var(--tema-estado-vacio-borde, #6B7280)"
@@ -169,6 +173,101 @@ def _fila_kpis() -> rx.Component:
     )
 
 
+def _barra_acciones() -> rx.Component:
+    """Barra de acciones de Biblioteca con «+ Nuevo» y «Exportar .xlsx» (RF-9, RF-28)."""
+    return rx.el.div(
+        rx.el.button(
+            "+ Nuevo",
+            type="button",
+            class_name="filtro-boton",
+            on_click=EstadoConsulta.abrir_formulario_nuevo("biblioteca"),
+            style={
+                "min_height": "2.75rem",
+                "min_width": "2.75rem",
+                "padding": "0.5rem 1rem",
+                "border": f"1px solid {_TEMA_ACENTO}",
+                "border_radius": "8px",
+                "box_sizing": "border-box",
+                "background_color": _TEMA_ACENTO,
+                "color": _TEMA_TEXTO_SOBRE_ACENTO,
+                "font_family": "inherit",
+                "font_size": "0.875rem",
+                "font_weight": "600",
+                "cursor": "pointer",
+            },
+        ),
+        rx.el.button(
+            "Importar .xlsx",
+            type="button",
+            class_name="filtro-boton",
+            on_click=EstadoConsulta.abrir_importacion,
+            style={
+                "min_height": "2.75rem",
+                "min_width": "2.75rem",
+                "padding": "0.5rem 1rem",
+                "border": f"1px solid {_TEMA_BORDE_FUERTE}",
+                "border_radius": "8px",
+                "box_sizing": "border-box",
+                "background_color": _TEMA_SUPERFICIE,
+                "color": _TEMA_TEXTO_PRINCIPAL,
+                "font_family": "inherit",
+                "font_size": "0.875rem",
+                "font_weight": "600",
+                "cursor": "pointer",
+            },
+        ),
+        rx.el.button(
+            "Exportar .xlsx",
+            type="button",
+            class_name="filtro-boton",
+            on_click=EstadoConsulta.exportar_biblioteca,
+            style={
+                "min_height": "2.75rem",
+                "min_width": "2.75rem",
+                "padding": "0.5rem 1rem",
+                "border": f"1px solid {_TEMA_BORDE_FUERTE}",
+                "border_radius": "8px",
+                "box_sizing": "border-box",
+                "background_color": _TEMA_SUPERFICIE,
+                "color": _TEMA_TEXTO_PRINCIPAL,
+                "font_family": "inherit",
+                "font_size": "0.875rem",
+                "font_weight": "600",
+                "cursor": "pointer",
+            },
+        ),
+        rx.cond(
+            EstadoConsulta.exportacion_error,
+            rx.el.p(
+                EstadoConsulta.exportacion_error,
+                role="alert",
+                style={
+                    "margin": "0",
+                    "flex_basis": "100%",
+                    "text_align": "right",
+                    "color": _TEMA_ESTADO_ERROR_TEXTO,
+                    "font_size": "0.8125rem",
+                    "min_width": "0",
+                    "overflow_wrap": "anywhere",
+                },
+            ),
+            rx.fragment(),
+        ),
+        role="group",
+        custom_attrs={"aria-label": "Acciones de Biblioteca"},
+        style={
+            "display": "flex",
+            "align_items": "center",
+            "justify_content": "flex-end",
+            "gap": "0.5rem",
+            "flex_wrap": "wrap",
+            "width": "100%",
+            "min_width": "0",
+            "margin": "0 0 0.75rem",
+        },
+    )
+
+
 def _panel_filtros() -> rx.Component:
     """Búsqueda de Biblioteca por título, autor o código (RF-21, RF-24)."""
     return rx.el.div(
@@ -221,7 +320,11 @@ def _tabla_biblioteca() -> rx.Component:
 def _ficha_biblioteca() -> rx.Component:
     """Ficha modal accesible de un material bibliográfico (RF-38 a RF-42)."""
     return ficha_detalle(
-        EstadoConsulta.ficha_abierta,
+        rx.cond(
+            EstadoConsulta.eliminacion_abierto,
+            False,
+            EstadoConsulta.ficha_abierta,
+        ),
         EstadoConsulta.ficha_bloques,
         titulo=rx.cond(
             EstadoConsulta.ficha_origen == "reactivos",
@@ -232,6 +335,8 @@ def _ficha_biblioteca() -> rx.Component:
         descripcion="Datos completos del material bibliográfico seleccionado.",
         on_open_change=EstadoConsulta.cerrar_ficha,
         id_foco=EstadoConsulta.ficha_dom_id,
+        on_editar=EstadoConsulta.abrir_formulario_editar_ficha,
+        on_eliminar=EstadoConsulta.pedir_eliminacion_ficha,
     )
 
 
@@ -241,6 +346,7 @@ def contenido() -> rx.Component:
         rx.el.style(ESTILOS_KPI),
         rx.el.style(ESTILOS_FILTROS),
         titulo_seccion("Biblioteca"),
+        _barra_acciones(),
         _fila_kpis(),
         rx.cond(
             EstadoConsulta.hay_error_biblioteca,
@@ -266,6 +372,7 @@ def contenido() -> rx.Component:
             ),
         ),
         _ficha_biblioteca(),
+        formulario_biblioteca(),
         style={
             "width": "100%",
             "max_width": "100%",
