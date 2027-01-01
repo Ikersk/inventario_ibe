@@ -8,14 +8,22 @@ from __future__ import annotations
 
 import ast
 import inspect
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
 from openpyxl import load_workbook
+from sqlalchemy import select
 
-from inventario_ibe.consulta.formato import bloques_detalle_reactivo
+from inventario_ibe import escritura
+from inventario_ibe.consulta.formato import (
+    bloques_detalle_reactivo,
+    formatear_concentracion,
+    formatear_stock,
+)
+from inventario_ibe.db import crear_motor, fabrica_sesiones, init_db
 from inventario_ibe.gestion import exportacion
+from inventario_ibe.gestion.bitacora import LIMPIEZA_PROCEDER
 from inventario_ibe.gestion.exportacion import (
     ALIAS_COLUMNAS_BIBLIOTECA,
     ALIAS_COLUMNAS_REACTIVOS,
@@ -27,6 +35,7 @@ from inventario_ibe.gestion.exportacion import (
     limpiar_temporales,
     ruta_exportacion_nueva,
 )
+from inventario_ibe.models import HistorialCambio
 
 MOMENTO = datetime(2026, 1, 2, 3, 4, 5)
 
@@ -165,6 +174,92 @@ def test_exportar_reactivos_incluye_columnas_de_ficha_mas_stock_y_alerta() -> No
     assert "Nombre" in etiquetas_ficha
 
 
+def test_exportar_e_importar_unidades_abiertas_y_ausentes_sin_conversion(
+    tmp_path: Path,
+) -> None:
+    from inventario_ibe.gestion.importacion import leer_lote
+
+    ruta = tmp_path / "unidades.xlsx"
+    filas = [
+        {
+            "nombre": "Reactivo con unidades abiertas",
+            "zona": "Nevera",
+            "cantidad": 2.5,
+            "unidad": "litros",
+            "concentracion_valor": 10.0,
+            "concentracion_unidad": " mg / mL ",
+            "stock_minimo": 1.25,
+        },
+        {
+            "nombre": "Reactivo con micro",
+            "zona": "Estantes",
+            "cantidad": 0.75,
+            "unidad": "µL",
+            "concentracion_valor": None,
+            "concentracion_unidad": "Puro",
+            "stock_minimo": None,
+        },
+        {
+            "nombre": "Reactivo sin unidades",
+            "zona": "Estantes",
+            "cantidad": 4.0,
+            "unidad": None,
+            "concentracion_valor": 3.0,
+            "concentracion_unidad": None,
+            "stock_minimo": 2.0,
+        },
+    ]
+    generar_libro(filas, COLUMNAS_REACTIVOS, "Reactivos", ruta)
+
+    libro = _abrir(ruta)
+    try:
+        hoja = libro["Reactivos"]
+        indices = {
+            clave: indice
+            for indice, (clave, _encabezado) in enumerate(COLUMNAS_REACTIVOS)
+        }
+
+        def celda(numero_fila: int, clave: str):
+            return hoja.cell(row=numero_fila, column=indices[clave] + 1).value
+
+        assert celda(2, "unidad") == "litros"
+        assert celda(2, "concentracion_unidad") == " mg / mL "
+        assert celda(2, "cantidad") == 2.5
+        assert isinstance(celda(2, "cantidad"), float)
+        assert celda(2, "stock_minimo") == 1.25
+        assert celda(3, "unidad") == "µL"
+        assert celda(3, "concentracion_unidad") == "Puro"
+        assert celda(4, "unidad") is None
+        assert celda(4, "concentracion_unidad") is None
+    finally:
+        libro.close()
+
+    resumen = leer_lote(ruta)
+    assert resumen.abortada_causa is None
+    assert resumen.avisos == 0
+    assert resumen.validas == 3
+    abierto, micro, sin_unidades = resumen.registros
+    assert abierto["unidad"] == "litros"
+    assert abierto["concentracion_unidad"] == "mg / mL"
+    assert abierto["cantidad"] == 2.5
+    assert abierto["concentracion_valor"] == 10.0
+    assert abierto["stock_minimo"] == 1.25
+    assert micro["unidad"] == "µL"
+    assert micro["concentracion_unidad"] == "Puro"
+    assert micro["concentracion_valor"] is None
+    assert sin_unidades["unidad"] is None
+    assert sin_unidades["concentracion_unidad"] is None
+    assert sin_unidades["cantidad"] == 4.0
+    assert sin_unidades["concentracion_valor"] == 3.0
+    assert sin_unidades["observaciones"] is None
+
+    # La presentación tampoco convierte ni inventa unidades ausentes.
+    assert formatear_stock(2.5, "litros", None) == "2.5 litros"
+    assert formatear_stock(4.0, None, None) == "4"
+    assert formatear_concentracion(10.0, "mg / mL") == "10 mg / mL"
+    assert formatear_concentracion(None, None) == "Sin dato"
+
+
 def test_exportar_biblioteca_escribe_columnas_y_conteos(tmp_path: Path) -> None:
     ruta = tmp_path / "biblioteca.xlsx"
     filas = [
@@ -257,6 +352,85 @@ def test_exportar_historial_incluye_fecha_hora_y_resumen_completo(tmp_path: Path
         assert hoja.cell(row=3, column=4).value is None
         assert hoja.cell(row=3, column=5).value is None
         assert hoja.max_row == 3
+    finally:
+        libro.close()
+
+
+@pytest.mark.parametrize(
+    ("entradas", "impacto"),
+    [
+        (1, "1 entrada eliminada del historial"),
+        (3, "3 entradas eliminadas del historial"),
+    ],
+)
+def test_exportar_historial_tras_limpiar_incluye_la_entrada_de_limpieza(
+    tmp_path: Path, entradas: int, impacto: str
+) -> None:
+    """RF-18: exportar justo después de limpiar escribe las seis columnas y la fila."""
+    ruta_bd = tmp_path / f"historial_{entradas}.db"
+    init_db(ruta_bd)
+    motor = crear_motor(ruta_bd)
+    momento = datetime(2026, 1, 2, 4, 5, 6)
+    try:
+        with fabrica_sesiones(motor)() as sesion:
+            for indice in range(entradas):
+                sesion.add(
+                    HistorialCambio(
+                        fecha_hora=MOMENTO + timedelta(minutes=indice),
+                        responsable="Beto",
+                        tipo_accion="creación",
+                        tipo_registro="reactivo",
+                        nombre_registro=f"Reactivo {indice}",
+                        impacto=f"Impacto {indice}",
+                    )
+                )
+            sesion.commit()
+        resultado = escritura.limpiar_historial("Ana Pérez", momento, motor=motor)
+        assert resultado == {"estado": LIMPIEZA_PROCEDER, "total": entradas}
+        with fabrica_sesiones(motor)() as sesion:
+            registros = sesion.scalars(select(HistorialCambio)).all()
+            assert len(registros) == 1
+            filas = [
+                {
+                    "fecha_hora": registro.fecha_hora,
+                    "responsable": registro.responsable,
+                    "tipo_accion": registro.tipo_accion,
+                    "tipo_registro": registro.tipo_registro,
+                    "nombre_registro": registro.nombre_registro,
+                    "impacto": registro.impacto,
+                }
+                for registro in registros
+            ]
+    finally:
+        motor.dispose()
+
+    ruta = tmp_path / f"historial_{entradas}.xlsx"
+    generar_libro(filas, COLUMNAS_HISTORIAL, "Historial de Cambios", ruta)
+
+    libro = _abrir(ruta)
+    try:
+        hoja = libro["Historial de Cambios"]
+        assert len(COLUMNAS_HISTORIAL) == 6
+        assert [c.value for c in hoja[1]] == [
+            encabezado for _clave, encabezado in COLUMNAS_HISTORIAL
+        ]
+        assert [c.value for c in hoja[1]] == [
+            "Fecha y hora",
+            "Responsable",
+            "Tipo de acción",
+            "Tipo de registro",
+            "Nombre o título",
+            "Impacto",
+        ]
+        assert hoja.max_row == 2
+        assert [c.value for c in hoja[2]] == [
+            momento,
+            "Ana Pérez",
+            "limpieza de historial",
+            "historial",
+            "Todas las entradas",
+            impacto,
+        ]
     finally:
         libro.close()
 

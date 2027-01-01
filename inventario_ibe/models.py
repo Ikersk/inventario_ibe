@@ -73,7 +73,11 @@ class MaterialBibliografico(Base):
 
 
 class HistorialCambio(Base):
-    """Entrada de la bitácora de cambios, de solo anexar (RF-5, RF-8, RF-38)."""
+    """Entrada de la bitácora de cambios (RF-5, RF-8, RF-38; spec 008: RF-13).
+
+    La bitácora es de solo anexar salvo el vaciado total confirmado de la spec
+    008; sigue prohibido editar o eliminar entradas individuales o parciales.
+    """
 
     __tablename__ = "historial_cambio"
     __table_args__ = (Index("ix_historial_fecha_hora", "fecha_hora"),)
@@ -81,9 +85,10 @@ class HistorialCambio(Base):
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     fecha_hora: Mapped[datetime]
     responsable: Mapped[str]
-    # Tipos de acción (lista cerrada): creación, edición, descuento, eliminación, importación.
+    # Tipos de acción (lista cerrada): creación, edición, edición de catálogo,
+    # descuento, eliminación, importación, limpieza de historial.
     tipo_accion: Mapped[str]
-    # "reactivo" | "bibliográfico" | None (importación).
+    # "reactivo" | "bibliográfico" | "catálogo" | "historial" | None (importación).
     tipo_registro: Mapped[str | None]
     nombre_registro: Mapped[str | None]
     impacto: Mapped[str]

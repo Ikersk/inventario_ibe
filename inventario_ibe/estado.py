@@ -29,23 +29,32 @@ from sqlalchemy import select
 from inventario_ibe import db, escritura
 from inventario_ibe.consulta import datos, filtros, formato
 from inventario_ibe.gestion import alertas, exportacion, importacion
+from inventario_ibe.gestion import bitacora
 from inventario_ibe.consulta.filtros import (
     SECCION_BIBLIOTECA,
+    SECCION_CATALOGOS,
     SECCION_HISTORIAL,
     SECCION_REACTIVOS,
-    TOTAL_BIBLIOTECA,
-    TOTAL_REACTIVOS,
-    ZONAS_REACTIVOS,
+    ETIQUETA_TOTAL,
     FiltrosBiblioteca,
     FiltrosReactivos,
     PaginaResultado,
 )
-from inventario_ibe.consulta.normalizacion import plegar_texto
 from inventario_ibe.gestion.catalogos import (
+    CATALOGOS,
+    RENOMBRADO_ACTUALIZAR,
+    DefinicionCatalogo,
     ErrorCatalogo,
+    clave_valor_catalogo,
+    definicion_catalogo,
     opciones_catalogo,
     opciones_nfpa,
     resolver_valor,
+    valores_catalogo,
+)
+from inventario_ibe.gestion.responsables import (
+    clave_responsable,
+    mensaje_eliminar_responsable,
 )
 from inventario_ibe.gestion.consumo import (
     ErrorConsumo,
@@ -55,15 +64,21 @@ from inventario_ibe.gestion.consumo import (
 from inventario_ibe.gestion.validacion import validar_biblioteca, validar_reactivo
 from inventario_ibe.models import HistorialCambio
 
-#: Secciones navegables: Reactivos, Biblioteca e Historial de Cambios.
+#: Secciones navegables: Reactivos, Biblioteca, Historial de Cambios y Catálogos.
 SECCIONES: tuple[str, ...] = (
     SECCION_REACTIVOS,
     SECCION_BIBLIOTECA,
     SECCION_HISTORIAL,
+    SECCION_CATALOGOS,
 )
 
 #: Secciones con registros del inventario (las únicas que abren ficha de detalle).
 SECCIONES_INVENTARIO: tuple[str, ...] = (SECCION_REACTIVOS, SECCION_BIBLIOTECA)
+
+#: Modos de contenido de la raíz única de la ficha (RF-7 de la spec 005).
+FICHA_MODO_DETALLE = "detalle"
+FICHA_MODO_EDITAR = "editar"
+FICHA_MODO_DESCUENTO = "descontar"
 
 #: Formato legible de la fecha y hora de la bitácora (RNF-5).
 FORMATO_FECHA_HISTORIAL = "%d/%m/%Y %H:%M:%S"
@@ -71,6 +86,11 @@ FORMATO_FECHA_HISTORIAL = "%d/%m/%Y %H:%M:%S"
 #: Mensaje en español si falla la lectura del historial (RNF-5).
 MENSAJE_ERROR_HISTORIAL = (
     "No se pudo cargar el historial de cambios. Inténtalo de nuevo."
+)
+
+#: Mensaje en español si falla la lectura de alguna fuente de «Catálogos» (RF-5).
+MENSAJE_ERROR_CATALOGOS = (
+    "No se pudieron cargar los catálogos. Inténtalo de nuevo."
 )
 
 #: Campos del formulario de reactivo (RF-10).
@@ -131,6 +151,59 @@ MENSAJE_SELECCIONAR_RESPONSABLE = (
 #: Identificador del control de subida de la importación (RF-32).
 ID_UPLOAD_IMPORTACION = "importar-archivo"
 
+#: Mensaje en español si falla la escritura de la limpieza del historial (RF-17).
+MENSAJE_ERROR_LIMPIEZA_HISTORIAL = (
+    "No se pudo limpiar el historial. Inténtalo de nuevo."
+)
+
+#: Identificadores de los controles que reciben foco al cambiar la ficha (RF-7).
+_ID_FOCO_FORMULARIO_REACTIVO = "formulario-campo-nombre"
+_ID_FOCO_FORMULARIO_BIBLIOTECA = "formulario-campo-titulo"
+_ID_FOCO_DESCUENTO = "descuento-cantidad"
+_ID_FOCO_FICHA = "ficha-titulo"
+
+#: Identificador del título de «Historial de Cambios» (foco tras vaciar, RF-15).
+_ID_TITULO_HISTORIAL = "historial-titulo"
+
+#: Identificador del aviso de responsable dentro de la ficha (RF-17, RF-20).
+_ID_AVISO_RESPONSABLE_FICHA = "ficha-aviso-responsable"
+
+
+def _id_foco_formulario(origen: str | None) -> str:
+    if origen == SECCION_BIBLIOTECA:
+        return _ID_FOCO_FORMULARIO_BIBLIOTECA
+    return _ID_FOCO_FORMULARIO_REACTIVO
+
+
+def _script_enfocar(id_elemento: str) -> str:
+    """Script cliente que enfoca un control tras el repintado (RF-7, RF-12)."""
+    return (
+        "setTimeout(() => {"
+        f" const el = document.getElementById('{id_elemento}');"
+        " el && el.focus();"
+        " }, 60);"
+    )
+
+
+def _script_enfocar_entrada_responsable() -> str:
+    """Enfoca el campo de alta visible del popover tras un error de validación."""
+    return (
+        "setTimeout(() => {"
+        " var nodos = document.querySelectorAll('.perfil-responsable-entrada');"
+        " var visible = null;"
+        " for (var i = 0; i < nodos.length; i += 1) {"
+        "   var nodo = nodos[i];"
+        "   if (nodo && nodo.getBoundingClientRect().width > 0) {"
+        "     visible = nodo; break;"
+        "   }"
+        " }"
+        " if (!visible) { return; }"
+        " var campo = visible.matches('input')"
+        "   ? visible : visible.querySelector('input');"
+        " if (campo) { campo.focus(); }"
+        " }, 60);"
+    )
+
 
 def _buscar_responsable(nombre: str | None, responsables: list[str]) -> str | None:
     """Busca un responsable conocido comparando espacios y sin distinguir mayúsculas."""
@@ -144,10 +217,16 @@ def _buscar_responsable(nombre: str | None, responsables: list[str]) -> str | No
 
 
 class OpcionUbicacionEstado(TypedDict):
-    """Opción de ubicación serializada para el selector agrupado (RF-14)."""
+    """Opción de ubicación serializada para el selector agrupado (RF-14, RF-18).
+
+    `ubicacion` conserva el valor único que consume `rx.select.item` del
+    componente (el par zona-ubicación); `valor` expone el mismo identificador
+    del par y `etiqueta` es el texto visible.
+    """
 
     ubicacion: str
     etiqueta: str
+    valor: str
 
 
 class GrupoUbicacionEstado(TypedDict):
@@ -155,6 +234,13 @@ class GrupoUbicacionEstado(TypedDict):
 
     zona: str
     ubicaciones: list[OpcionUbicacionEstado]
+
+
+class SeccionFichaEstado(TypedDict):
+    """Sección de la ficha con sus bloques etiqueta/valor (RF-8)."""
+
+    titulo: str
+    bloques: list[tuple[str, str]]
 
 
 def _resultado_no_disponible() -> dict[str, Any]:
@@ -207,9 +293,13 @@ def _leer_seccion(seccion: str) -> tuple[list[dict[str, Any]], str | None]:
         return [], datos.mensaje_error_lectura(seccion)
 
 
-def _clave(valor: str | None) -> str:
-    """Clave normalizada para comparar filtros activos con etiquetas visibles."""
-    return plegar_texto(valor or "")
+def _clave(valor: str | None) -> str | None:
+    """Clave de identidad de catálogo para comparar filtros con etiquetas (RF-18).
+
+    Conserva las tildes como significativas, igual que la identidad de los
+    catálogos y los filtros.
+    """
+    return clave_valor_catalogo(valor)
 
 
 def _numero_opcional(valor: Any) -> float | int | None:
@@ -254,6 +344,12 @@ def _fila_reactivo_vista(fila: dict[str, Any]) -> dict[str, Any]:
             _numero_opcional(fila.get("nro_envases")),
         ),
         "estado_alerta": alertas.estado_alerta(fila),
+        "nfpa_presente": formato.tiene_datos_nfpa(
+            fila.get("nfpa_salud"),
+            fila.get("nfpa_inflamabilidad"),
+            fila.get("nfpa_reactividad"),
+            fila.get("nfpa_especifico"),
+        ),
         "nfpa_salud": fila.get("nfpa_salud"),
         "nfpa_inflamabilidad": fila.get("nfpa_inflamabilidad"),
         "nfpa_reactividad": fila.get("nfpa_reactividad"),
@@ -278,11 +374,11 @@ def _fila_biblioteca_vista(libro: dict[str, Any]) -> dict[str, Any]:
 
 
 def _texto_historial(valor: Any) -> str:
-    """Texto visible de un campo del historial; ausente o vacío es «Sin dato»."""
+    """Texto visible de un campo del historial; ausente o vacío es «—»."""
     if valor is None:
-        return formato.SIN_DATO
+        return formato.AUSENTE
     texto = str(valor).strip()
-    return texto or formato.SIN_DATO
+    return texto or formato.AUSENTE
 
 
 def _fecha_hora_historial(valor: Any) -> str:
@@ -292,12 +388,12 @@ def _fecha_hora_historial(valor: Any) -> str:
     if isinstance(valor, str):
         texto = valor.strip()
         if not texto:
-            return formato.SIN_DATO
+            return formato.AUSENTE
         try:
             return datetime.fromisoformat(texto).strftime(FORMATO_FECHA_HISTORIAL)
         except ValueError:
             return texto
-    return formato.SIN_DATO
+    return formato.AUSENTE
 
 
 def _registro_historial(fila: dict[str, Any]) -> str:
@@ -307,10 +403,12 @@ def _registro_historial(fila: dict[str, Any]) -> str:
     nombre_bruto = fila.get("nombre_registro")
     nombre = str(nombre_bruto).strip() if nombre_bruto is not None else ""
     if not tipo:
-        return nombre or formato.SIN_DATO
+        return nombre or formato.AUSENTE
     etiqueta = {
         "reactivo": "Reactivo",
         "bibliográfico": "Material bibliográfico",
+        "catálogo": "Catálogo",
+        "historial": "Historial",
     }.get(tipo.casefold(), tipo)
     return f"{etiqueta}: {nombre}" if nombre else etiqueta
 
@@ -543,6 +641,12 @@ class EstadoConsulta(rx.State):
     historial_error: str | None = None
     h_pagina: int = 1
 
+    # --- Limpieza del historial (RF-9 a RF-18) ---
+    limpieza_historial_abierta: bool = False
+    limpieza_historial_conteo: int = 0
+    limpieza_historial_error: str | None = None
+    historial_anuncio: str = ""
+
     # --- Filtros independientes de Reactivos (RF-8, RF-26) ---
     r_busqueda: str = ""
     r_zona: str | None = None
@@ -556,10 +660,11 @@ class EstadoConsulta(rx.State):
     b_categoria: str | None = None
     b_pagina: int = 1
 
-    # --- Ficha de detalle (RF-38, RF-42) ---
+    # --- Ficha de detalle (RF-38, RF-42; spec 005 RF-7) ---
     ficha_abierta: bool = False
     ficha_origen: str | None = None
     ficha_id: int | None = None
+    ficha_modo: str = FICHA_MODO_DETALLE
 
     # --- Formularios de creación y edición (RF-9 a RF-15, RF-23) ---
     formulario_abierto: bool = False
@@ -603,14 +708,70 @@ class EstadoConsulta(rx.State):
     responsables: list[str] = []
     responsable_entrada: str = ""
     responsable_error: str | None = None
+    popover_responsable_abierto: bool = False
+    popover_responsable_instancia: str = "sidebar"
+    aviso_responsable_modal: str | None = None
+    ancho_ventana: int = 1280
     # Recordado por navegador en `localStorage`; Reflex tolera almacenamiento bloqueado.
     responsable_recordado: str = rx.LocalStorage(
         "", name=CLAVE_ALMACENAMIENTO_RESPONSABLE
     )
 
+    # --- Renombrado de valores de catálogo (RF-7 a RF-15) ---
+    renombrado_catalogo_abierto: bool = False
+    renombrado_catalogo_clave: str | None = None
+    renombrado_catalogo_valor_actual: str = ""
+    renombrado_catalogo_valor_nuevo: str = ""
+    renombrado_catalogo_total: int = 0
+    renombrado_catalogo_error: str | None = None
+
+    # --- Renombrar y eliminar responsables (RF-27, RF-28, RF-30) ---
+    responsable_renombrar_abierto: bool = False
+    responsable_a_renombrar: str | None = None
+    responsable_nombre_nuevo: str = ""
+    responsable_renombrar_error: str | None = None
+    responsable_eliminar_abierto: bool = False
+    responsable_a_eliminar: str | None = None
+    responsable_eliminar_entradas: int = 0
+    responsable_eliminar_error: str | None = None
+
     # ------------------------------------------------------------------
     # Carga de datos
     # ------------------------------------------------------------------
+
+    def _validar_filtros_vigentes(self) -> None:
+        """Restablece filtros que apuntan a valores inexistentes (RF-15, RF-18).
+
+        Se ejecuta tras cargar o recargar los datos de una sección (incluidas
+        las recargas posteriores a escrituras y renombrados): si un filtro de
+        zona, ubicación por par zona-ubicación o categoría de Biblioteca apunta
+        a una clase que ya no existe, vuelve a su valor sin filtro y a la
+        página 1, conservando el resto de filtros.
+        """
+        reactivos = (
+            self.reactivos_datos
+            if self.reactivos_cargado and self.reactivos_error is None
+            else None
+        )
+        libros = (
+            self.biblioteca_datos
+            if self.biblioteca_cargado and self.biblioteca_error is None
+            else None
+        )
+        if reactivos is None and libros is None:
+            return
+        actuales_r = self._filtros_reactivos_actuales()
+        actuales_b = self._filtros_biblioteca_actuales()
+        nuevos_r, nuevos_b = filtros.validar_filtros_vigentes(
+            actuales_r,
+            actuales_b,
+            reactivos=reactivos,
+            libros=libros,
+        )
+        if nuevos_r != actuales_r:
+            self._aplicar_filtros_reactivos(nuevos_r)
+        if nuevos_b != actuales_b:
+            self._aplicar_filtros_biblioteca(nuevos_b)
 
     def _cargar_reactivos(self) -> None:
         filas, error = _leer_seccion(SECCION_REACTIVOS)
@@ -618,6 +779,7 @@ class EstadoConsulta(rx.State):
             self.reactivos_datos = filas
             self.reactivos_cargado = True
             self.reactivos_error = None
+            self._validar_filtros_vigentes()
         else:
             self.reactivos_datos = []
             self.reactivos_cargado = False
@@ -629,6 +791,7 @@ class EstadoConsulta(rx.State):
             self.biblioteca_datos = filas
             self.biblioteca_cargado = True
             self.biblioteca_error = None
+            self._validar_filtros_vigentes()
         else:
             self.biblioteca_datos = []
             self.biblioteca_cargado = False
@@ -656,6 +819,10 @@ class EstadoConsulta(rx.State):
         elif seccion == SECCION_HISTORIAL:
             if not self.historial_cargado and self.historial_error is None:
                 self._cargar_historial()
+        elif seccion == SECCION_CATALOGOS:
+            # Los catálogos son derivados: comparten los datos ya cargados.
+            self._asegurar_carga(SECCION_REACTIVOS)
+            self._asegurar_carga(SECCION_BIBLIOTECA)
 
     @rx.event
     def cargar_inventario(self) -> None:
@@ -676,6 +843,10 @@ class EstadoConsulta(rx.State):
             exportacion.limpiar_temporales(momento=datetime.now())
         except Exception:
             pass
+        self.historial_anuncio = ""
+        if self.limpieza_historial_abierta:
+            self._limpiar_estado_limpieza_historial()
+            self.aviso_responsable_modal = None
         self._cargar_reactivos()
         self._cargar_biblioteca()
         self._cargar_historial()
@@ -1023,13 +1194,13 @@ class EstadoConsulta(rx.State):
         self._cargar_responsables()
         self._restaurar_responsable()
 
-    @rx.event
-    def seleccionar_responsable(self, nombre: str | None = None) -> None:
-        """Elige un responsable conocido como responsable activo (RF-1, RF-3)."""
+    def _aplicar_seleccion_responsable(self, nombre: str | None) -> None:
+        """Aplica una selección o limpieza y cierra el popover solo con éxito."""
         if nombre in (None, "", VALOR_SIN_RESPONSABLE):
             self.responsable_activo = None
             self.responsable_recordado = ""
             self.responsable_error = None
+            self.popover_responsable_abierto = False
             return
         if not self.responsables:
             self._cargar_responsables()
@@ -1040,6 +1211,52 @@ class EstadoConsulta(rx.State):
         self.responsable_activo = encontrado
         self.responsable_recordado = encontrado
         self.responsable_error = None
+        self.aviso_responsable_modal = None
+        self.popover_responsable_abierto = False
+
+    @rx.event
+    def actualizar_ancho_ventana(self, ancho: int = 1280, alto: int = 0) -> None:
+        """Registra el ancho de ventana para distinguir escritorio y móvil (RF-19)."""
+        try:
+            self.ancho_ventana = int(ancho)
+        except (TypeError, ValueError):
+            self.ancho_ventana = 1280
+
+    @rx.event
+    def inicializar_ancho_ventana(self) -> Any:
+        """Solicita al cliente el ancho inicial de la ventana (RF-19, RF-20)."""
+        return rx.call_script(
+            "window.innerWidth",
+            callback=EstadoConsulta.actualizar_ancho_ventana,
+        )
+
+    @rx.var(cache=True)
+    def es_movil(self) -> bool:
+        """`True` cuando el ancho de ventana entra en el breakpoint móvil (RF-19)."""
+        return self.ancho_ventana <= 768
+
+    @rx.event
+    def abrir_popover_responsable(self, abierto: bool | None = True) -> None:
+        """Abre el popover del responsable en la instancia visible (RF-19)."""
+        valor = True if abierto is None else bool(abierto)
+        self.popover_responsable_abierto = valor
+        if valor:
+            self.popover_responsable_instancia = "drawer" if self.es_movil else "sidebar"
+
+    @rx.event
+    def cerrar_popover_responsable(self) -> None:
+        """Cierra el popover del responsable (Escape, clic fuera o selección)."""
+        self.popover_responsable_abierto = False
+
+    @rx.event
+    def seleccionar_responsable(self, nombre: str | None = None) -> None:
+        """Elige un responsable conocido como activo y cierra el popover (RF-1, RF-3)."""
+        self._aplicar_seleccion_responsable(nombre)
+
+    @rx.event
+    def elegir_responsable(self, nombre: str | None = None) -> None:
+        """Elige un responsable desde la lista del popover y lo cierra si acierta."""
+        self._aplicar_seleccion_responsable(nombre)
 
     @rx.event
     def cambiar_responsable_entrada(self, valor: str = "") -> None:
@@ -1049,32 +1266,294 @@ class EstadoConsulta(rx.State):
             self.responsable_error = None
 
     @rx.event
-    def agregar_responsable(self) -> None:
-        """Valida y agrega un nombre nuevo a la tabla compartida; lo deja activo (RF-2)."""
+    def agregar_responsable(self) -> Any:
+        """Valida y agrega un nombre nuevo; cierra el popover solo con éxito (RF-18)."""
         try:
             normalizado = escritura.agregar_responsable(
                 self.responsable_entrada, datetime.now()
             )
         except ValueError as error:
             self.responsable_error = str(error) or "El nombre del responsable no es válido."
-            return
+            return rx.call_script(_script_enfocar_entrada_responsable())
         except Exception:
             self.responsable_error = (
                 "No se pudo agregar el responsable. Inténtalo de nuevo."
             )
-            return
+            return rx.call_script(_script_enfocar_entrada_responsable())
         self._cargar_responsables()
         self.responsable_activo = normalizado
         self.responsable_recordado = normalizado
         self.responsable_entrada = ""
         self.responsable_error = None
+        self.popover_responsable_abierto = False
+        return None
+
+    def _limpiar_estado_renombrar_responsable(self) -> None:
+        self.responsable_renombrar_abierto = False
+        self.responsable_a_renombrar = None
+        self.responsable_nombre_nuevo = ""
+        self.responsable_renombrar_error = None
+
+    def _limpiar_estado_eliminar_responsable(self) -> None:
+        self.responsable_eliminar_abierto = False
+        self.responsable_a_eliminar = None
+        self.responsable_eliminar_entradas = 0
+        self.responsable_eliminar_error = None
+
+    @rx.var(cache=True)
+    def responsable_eliminar_mensaje(self) -> str:
+        """Aviso en español de confirmación de eliminación de responsable (RF-30)."""
+        nombre = self.responsable_a_eliminar or ""
+        es_activo = bool(
+            nombre
+            and self.responsable_activo
+            and clave_responsable(self.responsable_activo)
+            == clave_responsable(nombre)
+        )
+        return mensaje_eliminar_responsable(
+            nombre,
+            es_activo=es_activo,
+            entradas=self.responsable_eliminar_entradas,
+        )
+
+    def _responsable_conocido(self, nombre: str | None) -> str | None:
+        encontrado = _buscar_responsable(nombre, self.responsables)
+        if encontrado is None:
+            self._cargar_responsables()
+            encontrado = _buscar_responsable(nombre, self.responsables)
+        return encontrado
+
+    @rx.event
+    def abrir_renombrar_responsable(self, nombre: str | None = None) -> None:
+        """Abre el diálogo de renombrado con el nombre actual precargado (RF-27, RF-28)."""
+        if self.exigir_responsable_activo() is None:
+            return
+        encontrado = self._responsable_conocido(nombre)
+        if encontrado is None:
+            self.responsable_error = "El responsable indicado ya no existe."
+            return
+        self._limpiar_estado_eliminar_responsable()
+        self._limpiar_estado_renombrar_responsable()
+        self.responsable_renombrar_abierto = True
+        self.responsable_a_renombrar = encontrado
+        self.responsable_nombre_nuevo = encontrado
+        self.responsable_renombrar_error = None
+        self.aviso_responsable_modal = None
+        self.responsable_error = None
+        self.popover_responsable_abierto = False
+
+    @rx.event
+    def cambiar_nombre_nuevo_responsable(self, valor: str = "") -> None:
+        """Actualiza el nombre nuevo del diálogo de renombrado (RF-28)."""
+        self.responsable_nombre_nuevo = valor or ""
+        self.responsable_renombrar_error = None
+
+    @rx.event
+    def cancelar_renombrar_responsable(self, abierto: bool | None = None) -> None:
+        """Cancela el renombrado de responsable sin modificar la tabla (RF-28)."""
+        self._limpiar_estado_renombrar_responsable()
+        self.aviso_responsable_modal = None
+
+    @rx.event
+    def confirmar_renombrar_responsable(self) -> None:
+        """Valida y renombra el responsable sin generar bitácora (RF-28, RF-29)."""
+        responsable = self.exigir_responsable_activo()
+        if responsable is None:
+            if self.responsable_renombrar_abierto:
+                self.responsable_renombrar_error = (
+                    self.aviso_responsable_modal
+                    or self.responsable_error
+                    or MENSAJE_SELECCIONAR_RESPONSABLE
+                )
+            return
+        if not self.responsable_renombrar_abierto or not self.responsable_a_renombrar:
+            return
+        nombre_anterior = self.responsable_a_renombrar
+        try:
+            resultado = escritura.renombrar_responsable(
+                nombre_anterior,
+                self.responsable_nombre_nuevo,
+                datetime.now(),
+            )
+        except (
+            escritura.ErrorResponsableDuplicado,
+            escritura.ErrorValidacion,
+            escritura.ErrorNoEncontrado,
+        ) as error:
+            self.responsable_renombrar_error = str(error)
+            return
+        except Exception:
+            self.responsable_renombrar_error = (
+                "No se pudo renombrar el responsable. Inténtalo de nuevo."
+            )
+            return
+        nuevo = resultado if isinstance(resultado, str) else nombre_anterior
+        self._cargar_responsables()
+        if (
+            self.responsable_activo
+            and clave_responsable(self.responsable_activo)
+            == clave_responsable(nombre_anterior)
+        ):
+            self.responsable_activo = nuevo
+            self.responsable_recordado = nuevo
+        self._limpiar_estado_renombrar_responsable()
+        self.aviso_responsable_modal = None
+        self.responsable_error = None
+
+    @rx.event
+    def abrir_eliminar_responsable(self, nombre: str | None = None) -> None:
+        """Abre la confirmación de eliminación con los avisos de bitácora (RF-30)."""
+        if self.exigir_responsable_activo() is None:
+            return
+        encontrado = self._responsable_conocido(nombre)
+        if encontrado is None:
+            self.responsable_error = "El responsable indicado ya no existe."
+            return
+        try:
+            entradas = escritura.contar_entradas_responsable(encontrado)
+        except Exception:
+            self.responsable_error = (
+                "No se pudo preparar la eliminación del responsable. Inténtalo de nuevo."
+            )
+            return
+        self._limpiar_estado_renombrar_responsable()
+        self._limpiar_estado_eliminar_responsable()
+        self.responsable_eliminar_abierto = True
+        self.responsable_a_eliminar = encontrado
+        self.responsable_eliminar_entradas = int(entradas)
+        self.responsable_eliminar_error = None
+        self.aviso_responsable_modal = None
+        self.responsable_error = None
+        self.popover_responsable_abierto = False
+
+    @rx.event
+    def cancelar_eliminar_responsable(self, abierto: bool | None = None) -> None:
+        """Cancela la eliminación de responsable sin modificar datos (RF-30)."""
+        self._limpiar_estado_eliminar_responsable()
+        self.aviso_responsable_modal = None
+
+    @rx.event
+    def confirmar_eliminar_responsable(self) -> None:
+        """Elimina el responsable sin tocar la bitácora y limpia el activo (RF-30)."""
+        responsable = self.exigir_responsable_activo()
+        if responsable is None:
+            if self.responsable_eliminar_abierto:
+                self.responsable_eliminar_error = (
+                    self.aviso_responsable_modal
+                    or self.responsable_error
+                    or MENSAJE_SELECCIONAR_RESPONSABLE
+                )
+            return
+        if not self.responsable_eliminar_abierto or not self.responsable_a_eliminar:
+            return
+        objetivo = self.responsable_a_eliminar
+        try:
+            eliminado = escritura.eliminar_responsable(
+                objetivo,
+                datetime.now(),
+            )
+        except (
+            escritura.ErrorValidacion,
+            escritura.ErrorNoEncontrado,
+        ) as error:
+            self.responsable_eliminar_error = str(error)
+            return
+        except Exception:
+            self.responsable_eliminar_error = (
+                "No se pudo eliminar el responsable. Inténtalo de nuevo."
+            )
+            return
+        era_activo = bool(
+            self.responsable_activo
+            and clave_responsable(self.responsable_activo)
+            == clave_responsable(eliminado)
+        )
+        self._cargar_responsables()
+        if era_activo:
+            self.responsable_activo = None
+            self.responsable_recordado = ""
+            self.aviso_responsable_modal = None
+        self._limpiar_estado_eliminar_responsable()
+        self.responsable_error = None
+
+    def _hay_dialogo_modal_abierto(self) -> bool:
+        """Indica si algún modal o diálogo de gestión está abierto (RF-17)."""
+        return bool(
+            self.ficha_abierta
+            or self.formulario_abierto
+            or self.renombrado_catalogo_abierto
+            or self.responsable_renombrar_abierto
+            or self.responsable_eliminar_abierto
+            or self.limpieza_historial_abierta
+        )
 
     def exigir_responsable_activo(self) -> str | None:
-        """Devuelve el responsable activo o fija el aviso de RF-4 y devuelve `None`."""
+        """Devuelve el responsable activo vigente o muestra el aviso sin anidar modales.
+
+        Antes de cualquier escritura comprueba que el responsable activo siga
+        existiendo en la tabla compartida (RF-29). Si ya no existe, limpia el
+        responsable activo y el recordado, muestra el aviso en español y bloquea
+        la escritura. Si coincide, usa la grafía vigente de la tabla.
+
+        Si algún modal o diálogo de gestión está abierto, el aviso se muestra
+        dentro del diálogo activo (`aviso_responsable_modal`) y no se abre el
+        cajón ni el popover, evitando dos modales superpuestos (RF-17, RF-20).
+        Desde la vista principal mantiene el comportamiento del popover.
+        """
         activo = self.responsable_activo
         if activo is not None and activo.strip():
-            return activo
+            vigente: str | None = None
+            error_lectura = False
+            try:
+                vigente = escritura.buscar_responsable(activo)
+            except Exception:
+                error_lectura = True
+            if error_lectura:
+                mensaje = (
+                    "No se pudo comprobar el responsable activo. "
+                    "Inténtalo de nuevo."
+                )
+                if self._hay_dialogo_modal_abierto():
+                    self.aviso_responsable_modal = mensaje
+                    self.responsable_error = mensaje
+                    self.popover_responsable_abierto = False
+                else:
+                    self.aviso_responsable_modal = None
+                    self.responsable_error = mensaje
+                    if self.es_movil:
+                        self.popover_responsable_instancia = "drawer"
+                        self.drawer_abierto = True
+                    else:
+                        self.popover_responsable_instancia = "sidebar"
+                    self.popover_responsable_abierto = True
+                return None
+            if vigente is not None:
+                self.responsable_activo = vigente
+                self.responsable_recordado = vigente
+                self.aviso_responsable_modal = None
+                if self.responsable_error == MENSAJE_SELECCIONAR_RESPONSABLE:
+                    self.responsable_error = None
+                return vigente
+            # El responsable activo ya no existe en la tabla compartida (RF-29).
+            self.responsable_activo = None
+            self.responsable_recordado = ""
+            self._cargar_responsables()
+        else:
+            self.responsable_activo = None
+            self.responsable_recordado = ""
+        if self._hay_dialogo_modal_abierto():
+            self.aviso_responsable_modal = MENSAJE_SELECCIONAR_RESPONSABLE
+            self.responsable_error = MENSAJE_SELECCIONAR_RESPONSABLE
+            self.popover_responsable_abierto = False
+            return None
+        self.aviso_responsable_modal = None
         self.responsable_error = MENSAJE_SELECCIONAR_RESPONSABLE
+        if self.es_movil:
+            self.popover_responsable_instancia = "drawer"
+            self.drawer_abierto = True
+        else:
+            self.popover_responsable_instancia = "sidebar"
+        self.popover_responsable_abierto = True
         return None
 
     @rx.var(cache=True)
@@ -1162,29 +1641,34 @@ class EstadoConsulta(rx.State):
         self.formulario_abierto = True
         self.responsable_error = None
         self.ficha_abierta = False
+        self.ficha_modo = FICHA_MODO_DETALLE
 
     @rx.event
     def abrir_formulario_editar(
         self,
         id_registro: int | None = None,
         origen: str | None = None,
-    ) -> None:
+    ) -> Any:
         """Abre el formulario precargado con el registro de la ficha o indicado (RF-15, RF-4)."""
-        self._abrir_formulario_editar(id_registro, origen)
+        return self._abrir_formulario_editar(id_registro, origen)
 
     @rx.event
-    def abrir_formulario_editar_ficha(self) -> None:
+    def abrir_formulario_editar_ficha(self) -> Any:
         """Abre la edición del registro de la ficha abierta (botón «Editar», RF-15)."""
-        self._abrir_formulario_editar(None, None)
+        return self._abrir_formulario_editar(None, None)
 
     def _abrir_formulario_editar(
         self,
         id_registro: int | None,
         origen: str | None,
-    ) -> None:
+    ) -> Any:
         if origen is not None and origen not in SECCIONES_INVENTARIO:
             return
         if self.exigir_responsable_activo() is None:
+            if self.ficha_abierta:
+                return rx.call_script(
+                    _script_enfocar(_ID_AVISO_RESPONSABLE_FICHA)
+                )
             return
         id_efectivo = id_registro if id_registro is not None else self.ficha_id
         origen_efectivo = (
@@ -1207,19 +1691,57 @@ class EstadoConsulta(rx.State):
             fila = self._buscar_fila_por_id(origen_efectivo, id_efectivo)
         if fila is None:
             return
+        desde_ficha = (
+            self.ficha_abierta
+            and id_efectivo == self.ficha_id
+            and origen_efectivo == self.ficha_origen
+        )
         self._limpiar_estado_formulario()
         self.formulario_modo = "editar"
         self.formulario_origen = origen_efectivo
         self.formulario_id = id_efectivo
         self.formulario_campos = _campos_formulario_registro(origen_efectivo, fila)
-        self.formulario_abierto = True
         self.responsable_error = None
+        if desde_ficha:
+            self.formulario_abierto = False
+            self.ficha_abierta = True
+            self.ficha_modo = FICHA_MODO_EDITAR
+            return rx.call_script(
+                _script_enfocar(_id_foco_formulario(origen_efectivo))
+            )
+        self.formulario_abierto = True
         self.ficha_abierta = False
+        self.ficha_modo = FICHA_MODO_DETALLE
+        return None
 
     @rx.event
-    def cerrar_formulario(self) -> None:
-        """Cierra el formulario sin guardar y limpia sus errores transitorios."""
+    def cerrar_formulario(self) -> Any:
+        """Cierra el formulario o vuelve a la ficha en detalle si se editaba en ella."""
+        desde_ficha = (
+            self.ficha_abierta and self.ficha_modo == FICHA_MODO_EDITAR
+        )
         self._limpiar_estado_formulario()
+        if desde_ficha:
+            self.ficha_modo = FICHA_MODO_DETALLE
+            if self.ficha_abierta:
+                return rx.call_script(_script_enfocar(_ID_FOCO_FICHA))
+        return None
+
+    @rx.event
+    def cancelar_accion(self) -> Any:
+        """Cancela edición o descuento; en detalle cierra la ficha (RF-7)."""
+        if self.ficha_modo == FICHA_MODO_EDITAR:
+            self._limpiar_estado_formulario()
+            self.ficha_modo = FICHA_MODO_DETALLE
+            return rx.call_script(_script_enfocar(_ID_FOCO_FICHA))
+        if self.ficha_modo == FICHA_MODO_DESCUENTO:
+            self._limpiar_estado_descuento()
+            self.ficha_modo = FICHA_MODO_DETALLE
+            return rx.call_script(_script_enfocar(_ID_FOCO_FICHA))
+        self.ficha_modo = FICHA_MODO_DETALLE
+        self.ficha_abierta = False
+        self.aviso_responsable_modal = None
+        return None
 
     # ------------------------------------------------------------------
     # Descuento de consumo (RF-17, RF-18)
@@ -1239,22 +1761,26 @@ class EstadoConsulta(rx.State):
         self,
         id_registro: int | None = None,
         origen: str | None = None,
-    ) -> None:
+    ) -> Any:
         """Abre el diálogo de descuento de consumo de un reactivo (RF-17, RF-18, RF-4)."""
-        self._abrir_descuento(id_registro, origen)
+        return self._abrir_descuento(id_registro, origen)
 
     @rx.event
-    def abrir_descuento_ficha(self) -> None:
+    def abrir_descuento_ficha(self) -> Any:
         """Abre el descuento del reactivo de la ficha abierta (botón de ficha, RF-17)."""
-        self._abrir_descuento(None, None)
+        return self._abrir_descuento(None, None)
 
     def _abrir_descuento(
         self,
         id_registro: int | None,
         origen: str | None,
-    ) -> None:
+    ) -> Any:
         if self.exigir_responsable_activo() is None:
             self.descuento_abierto = False
+            if self.ficha_abierta:
+                return rx.call_script(
+                    _script_enfocar(_ID_AVISO_RESPONSABLE_FICHA)
+                )
             return
         if origen is not None and origen != SECCION_REACTIVOS:
             return
@@ -1269,9 +1795,19 @@ class EstadoConsulta(rx.State):
             fila = self._buscar_fila_por_id(SECCION_REACTIVOS, id_efectivo)
         if fila is None:
             return
+        desde_ficha = (
+            self.ficha_abierta
+            and id_efectivo == self.ficha_id
+            and self.ficha_origen == SECCION_REACTIVOS
+        )
         self._limpiar_estado_descuento()
         cantidad = fila.get("cantidad")
-        self.descuento_abierto = True
+        if desde_ficha:
+            self.ficha_abierta = True
+            self.ficha_modo = FICHA_MODO_DESCUENTO
+            self.descuento_abierto = False
+        else:
+            self.descuento_abierto = True
         self.descuento_id = id_efectivo
         self.descuento_cantidad = ""
         self.descuento_unidad = (
@@ -1295,6 +1831,9 @@ class EstadoConsulta(rx.State):
                 "asígnala por edición antes de descontar."
             )
         self.responsable_error = None
+        if desde_ficha:
+            return rx.call_script(_script_enfocar(_ID_FOCO_DESCUENTO))
+        return None
 
     @rx.event
     def cambiar_cantidad_descuento(self, valor: str = "") -> None:
@@ -1354,12 +1893,21 @@ class EstadoConsulta(rx.State):
             )
             return
         self._limpiar_estado_descuento()
+        self.ficha_abierta = False
+        self.ficha_modo = FICHA_MODO_DETALLE
         self._recargar_seccion_gestion(SECCION_REACTIVOS)
 
     @rx.event
-    def cancelar_descuento(self, abierto: bool | None = None) -> None:
-        """Cancela el descuento (botón, Escape o clic fuera) sin cambios (RF-17)."""
+    def cancelar_descuento(self, abierto: bool | None = None) -> Any:
+        """Cancela el descuento sin cambios y recupera la ficha en detalle (RF-17)."""
+        desde_ficha = (
+            self.ficha_abierta and self.ficha_modo == FICHA_MODO_DESCUENTO
+        )
         self._limpiar_estado_descuento()
+        if desde_ficha:
+            self.ficha_modo = FICHA_MODO_DETALLE
+            return rx.call_script(_script_enfocar(_ID_FOCO_FICHA))
+        return None
 
     # ------------------------------------------------------------------
     # Eliminación con confirmación (RF-16)
@@ -1393,6 +1941,10 @@ class EstadoConsulta(rx.State):
     ) -> None:
         if self.exigir_responsable_activo() is None:
             self.eliminacion_abierto = False
+            if self.ficha_abierta:
+                return rx.call_script(
+                    _script_enfocar(_ID_AVISO_RESPONSABLE_FICHA)
+                )
             return
         id_efectivo = id_registro if id_registro is not None else self.ficha_id
         origen_efectivo = (
@@ -1420,6 +1972,8 @@ class EstadoConsulta(rx.State):
         )
         nombre = fila.get(campo_nombre)
         nombre_texto = str(nombre).strip() if nombre is not None else ""
+        self.ficha_abierta = False
+        self.ficha_modo = FICHA_MODO_DETALLE
         self.eliminacion_abierto = True
         self.eliminacion_id = id_efectivo
         self.eliminacion_nombre = nombre_texto or "el registro"
@@ -1474,6 +2028,7 @@ class EstadoConsulta(rx.State):
             return
         self._limpiar_estado_eliminacion()
         self.ficha_abierta = False
+        self.ficha_modo = FICHA_MODO_DETALLE
         self._recargar_seccion_gestion(origen)
 
     @rx.event
@@ -1517,6 +2072,10 @@ class EstadoConsulta(rx.State):
             return self.catalogo_ubicaciones
         if campo == "nfpa_especifico":
             return self.catalogo_nfpa_especifico
+        if campo == "unidad":
+            return self.catalogo_unidades_cantidad
+        if campo == "concentracion_unidad":
+            return self.catalogo_unidades_concentracion
         return []
 
     @rx.event
@@ -1627,6 +2186,8 @@ class EstadoConsulta(rx.State):
             return
 
         self._limpiar_estado_formulario()
+        self.ficha_abierta = False
+        self.ficha_modo = FICHA_MODO_DETALLE
         if modo == "editar" and resultado is None:
             return
         self._recargar_seccion_gestion(origen)
@@ -1657,12 +2218,21 @@ class EstadoConsulta(rx.State):
         self._cargar_historial()
 
     @rx.event
+    def reintentar_catalogos(self) -> None:
+        """Botón «Reintentar» de «Catálogos»: recarga inventario y bitácora (RF-5)."""
+        self._cargar_reactivos()
+        self._cargar_biblioteca()
+        self._cargar_historial()
+
+    @rx.event
     def reintentar_seccion_activa(self) -> None:
         """Botón «Reintentar» de la sección visible en ese momento."""
         if self.seccion_activa == SECCION_BIBLIOTECA:
             self._cargar_biblioteca()
         elif self.seccion_activa == SECCION_HISTORIAL:
             self._cargar_historial()
+        elif self.seccion_activa == SECCION_CATALOGOS:
+            self.reintentar_catalogos()
         else:
             self._cargar_reactivos()
 
@@ -1677,6 +2247,8 @@ class EstadoConsulta(rx.State):
             return
         if seccion == SECCION_HISTORIAL:
             self.h_pagina = 1
+        elif seccion == SECCION_CATALOGOS:
+            pass
         else:
             nuevos_r, nuevos_b = filtros.cambiar_seccion(
                 seccion,
@@ -1687,6 +2259,12 @@ class EstadoConsulta(rx.State):
             self._aplicar_filtros_biblioteca(nuevos_b)
         self.seccion_activa = seccion
         self.drawer_abierto = False
+        self.historial_anuncio = ""
+        if self.limpieza_historial_abierta:
+            self._limpiar_estado_limpieza_historial()
+            self.aviso_responsable_modal = None
+        if self.popover_responsable_instancia == "drawer":
+            self.popover_responsable_abierto = False
         self._asegurar_carga(seccion)
 
     @rx.event
@@ -1698,6 +2276,8 @@ class EstadoConsulta(rx.State):
     def cerrar_drawer(self) -> None:
         """Cierra el panel lateral de navegación en móvil (RF-7)."""
         self.drawer_abierto = False
+        if self.popover_responsable_instancia == "drawer":
+            self.popover_responsable_abierto = False
 
     @rx.event
     def alternar_drawer(self) -> None:
@@ -1772,10 +2352,12 @@ class EstadoConsulta(rx.State):
 
     @rx.event
     def seleccionar_ubicacion_reactivos(self, ubicacion: str | None = None) -> None:
-        """Elige una ubicación manteniendo la coherencia con la zona KPI (RF-13).
+        """Elige una ubicación por el valor de su par zona-ubicación (RF-13, RF-18).
 
         Acepta `None`, cadena vacía o el valor centinela de «Todas las
-        ubicaciones» del selector como ausencia de filtro de ubicación.
+        ubicaciones» del selector como ausencia de filtro de ubicación. En otro
+        caso el valor identifica la opción por el par (zona, ubicación) y fija
+        ambos filtros con coherencia con la tarjeta KPI.
         """
         valor = (
             None
@@ -1831,6 +2413,20 @@ class EstadoConsulta(rx.State):
     def limpiar_filtros_biblioteca(self) -> None:
         """Restablece Biblioteca a Total, sin filtros y página 1 (RF-25)."""
         self._aplicar_filtros_biblioteca(filtros.restablecer_biblioteca())
+
+    @rx.var(cache=True)
+    def hay_filtros_reactivos(self) -> bool:
+        """Indica si Reactivos tiene al menos un filtro activo (RF-26)."""
+        return filtros.hay_filtros_activos_reactivos(
+            self._filtros_reactivos_actuales()
+        )
+
+    @rx.var(cache=True)
+    def hay_filtros_biblioteca(self) -> bool:
+        """Indica si Biblioteca tiene al menos un filtro activo (RF-26)."""
+        return filtros.hay_filtros_activos_biblioteca(
+            self._filtros_biblioteca_actuales()
+        )
 
     # ------------------------------------------------------------------
     # Paginación
@@ -1900,6 +2496,95 @@ class EstadoConsulta(rx.State):
     # Historial de cambios (RF-7, RF-8)
     # ------------------------------------------------------------------
 
+    def _limpiar_estado_limpieza_historial(self) -> None:
+        """Reinicia el estado transitorio del diálogo de limpieza (RF-10, RF-15)."""
+        self.limpieza_historial_abierta = False
+        self.limpieza_historial_conteo = 0
+        self.limpieza_historial_error = None
+
+    @rx.var(cache=True)
+    def puede_limpiar_historial(self) -> bool:
+        """`True` si la bitácora está cargada con al menos una entrada (RF-9)."""
+        return bitacora.puede_limpiar_historial(
+            self.historial_disponible, len(self.historial_datos)
+        )
+
+    @rx.var(cache=True)
+    def limpieza_historial_mensaje(self) -> str:
+        """Mensaje del diálogo con el número exacto de entradas (RF-10, RF-14)."""
+        return bitacora.mensaje_limpieza_historial(self.limpieza_historial_conteo)
+
+    @rx.event
+    def abrir_limpieza_historial(self) -> None:
+        """Abre la confirmación de la limpieza con el conteo exacto (RF-10, RF-11).
+
+        Abrir no escribe ni borra nada y no exige responsable activo; si falta o
+        ya no existe, el aviso queda dentro del diálogo sin abrir el popover.
+        """
+        if not self.puede_limpiar_historial:
+            return
+        self.limpieza_historial_error = None
+        self.historial_anuncio = ""
+        self.aviso_responsable_modal = None
+        self.limpieza_historial_conteo = len(self.historial_datos)
+        self.limpieza_historial_abierta = True
+        self.exigir_responsable_activo()
+
+    @rx.event
+    def cancelar_limpieza_historial(self, abierto: bool | None = None) -> None:
+        """Cancela la limpieza (botón, Escape o clic fuera) sin cambios (RF-10)."""
+        self._limpiar_estado_limpieza_historial()
+        self.aviso_responsable_modal = None
+
+    @rx.event
+    def confirmar_limpieza_historial(self) -> Any:
+        """Vacía el historial con responsable vigente y recarga la vista (RF-12 a RF-17)."""
+        if not self.limpieza_historial_abierta:
+            return None
+        responsable = self.exigir_responsable_activo()
+        if responsable is None:
+            return None
+        try:
+            resultado = escritura.limpiar_historial(
+                responsable,
+                datetime.now(),
+                conteo_esperado=self.limpieza_historial_conteo,
+            )
+        except Exception:
+            self.limpieza_historial_abierta = True
+            self.limpieza_historial_error = MENSAJE_ERROR_LIMPIEZA_HISTORIAL
+            return None
+        estado_resultado = str(resultado.get("estado") or "")
+        total_actual = int(resultado.get("total") or 0)
+        if estado_resultado == bitacora.LIMPIEZA_PROCEDER:
+            self._limpiar_estado_limpieza_historial()
+            self.aviso_responsable_modal = None
+            self.responsable_error = None
+            self._cargar_historial()
+            self.h_pagina = 1
+            self.historial_anuncio = bitacora.impacto_limpieza(total_actual)
+            return None
+        if estado_resultado == bitacora.LIMPIEZA_CAMBIO and total_actual > 0:
+            self.limpieza_historial_abierta = True
+            self.limpieza_historial_conteo = total_actual
+            self.limpieza_historial_error = bitacora.MENSAJE_HISTORIAL_CAMBIO
+            self._cargar_historial()
+            return None
+        if estado_resultado in (
+            bitacora.LIMPIEZA_VACIO,
+            bitacora.LIMPIEZA_CAMBIO,
+        ):
+            self._limpiar_estado_limpieza_historial()
+            self.aviso_responsable_modal = None
+            self.responsable_error = None
+            self._cargar_historial()
+            self.h_pagina = 1
+            self.historial_anuncio = bitacora.MENSAJE_HISTORIAL_VACIO
+            return rx.call_script(_script_enfocar(_ID_TITULO_HISTORIAL))
+        self.limpieza_historial_abierta = True
+        self.limpieza_historial_error = MENSAJE_ERROR_LIMPIEZA_HISTORIAL
+        return None
+
     @rx.event
     def cargar_historial(self) -> None:
         """Recarga la bitácora completa desde la BD y vuelve a la página 1."""
@@ -1934,17 +2619,25 @@ class EstadoConsulta(rx.State):
 
     @rx.event
     def abrir_ficha(self, id_registro: int, origen: str | None = None) -> None:
-        """Abre la ficha del registro indicado guardando su origen (RF-38)."""
+        """Abre la ficha del registro indicado guardando su origen (RF-38, RF-7)."""
+        self.aviso_responsable_modal = None
         self.ficha_id = id_registro
         self.ficha_origen = (
             origen if origen in SECCIONES_INVENTARIO else self.seccion_activa
         )
+        self.ficha_modo = FICHA_MODO_DETALLE
         self.ficha_abierta = True
 
     @rx.event
     def cerrar_ficha(self) -> None:
         """Cierra la ficha conservando origen e id para la devolución de foco (RF-42)."""
+        if self.ficha_modo == FICHA_MODO_EDITAR:
+            self._limpiar_estado_formulario()
+        elif self.ficha_modo == FICHA_MODO_DESCUENTO:
+            self._limpiar_estado_descuento()
+        self.ficha_modo = FICHA_MODO_DETALLE
         self.ficha_abierta = False
+        self.aviso_responsable_modal = None
 
     # ------------------------------------------------------------------
     # Derivados: disponibilidad y carga
@@ -1997,6 +2690,174 @@ class EstadoConsulta(rx.State):
             return None
         return len(self.historial_datos)
 
+    # ------------------------------------------------------------------
+    # Catálogos gestionables y renombrado (RF-1 a RF-15, RF-19)
+    # ------------------------------------------------------------------
+
+    @rx.var(cache=True)
+    def catalogos_cargado(self) -> bool:
+        """`True` cuando las dos fuentes de los catálogos están cargadas (RF-5)."""
+        return self.reactivos_cargado and self.biblioteca_cargado
+
+    @rx.var(cache=True)
+    def catalogos_error(self) -> str | None:
+        """Mensaje en español si falla alguna fuente de «Catálogos» (RF-5)."""
+        if self.reactivos_error is not None or self.biblioteca_error is not None:
+            return MENSAJE_ERROR_CATALOGOS
+        return None
+
+    def _registros_catalogo(
+        self, definicion: DefinicionCatalogo
+    ) -> list[dict[str, Any]]:
+        if definicion.tipo_registro == "bibliográfico":
+            return self.biblioteca_datos
+        return self.reactivos_datos
+
+    @rx.var(cache=True)
+    def catalogos_vista(self) -> list[dict[str, Any]]:
+        """Ocho catálogos en orden fijo con grafía representativa y conteo (RF-2)."""
+        vista: list[dict[str, Any]] = []
+        for definicion in CATALOGOS:
+            valores = valores_catalogo(
+                self._registros_catalogo(definicion), definicion
+            )
+            vista.append(
+                {
+                    "clave": definicion.clave,
+                    "etiqueta": definicion.etiqueta,
+                    "valores": [
+                        {
+                            "clave": valor.clave,
+                            "representativa": valor.representativa,
+                            "total": valor.total,
+                        }
+                        for valor in valores
+                    ],
+                }
+            )
+        return vista
+
+    def _limpiar_estado_renombrado_catalogo(self) -> None:
+        self.renombrado_catalogo_abierto = False
+        self.renombrado_catalogo_clave = None
+        self.renombrado_catalogo_valor_actual = ""
+        self.renombrado_catalogo_valor_nuevo = ""
+        self.renombrado_catalogo_total = 0
+        self.renombrado_catalogo_error = None
+
+    def _valor_catalogo_para_renombrar(
+        self, definicion: DefinicionCatalogo, valor_actual: object
+    ) -> tuple[int, str]:
+        clave = clave_valor_catalogo(valor_actual)
+        if clave is None:
+            return 0, ""
+        for valor in valores_catalogo(
+            self._registros_catalogo(definicion), definicion
+        ):
+            if valor.clave == clave:
+                return valor.total, valor.representativa
+        texto = " ".join(str(valor_actual).split()) if isinstance(valor_actual, str) else ""
+        return 0, texto
+
+    @rx.var(cache=True)
+    def renombrado_catalogo_etiqueta(self) -> str:
+        """Etiqueta legible del catálogo en el diálogo de renombrado (RF-8)."""
+        definicion = definicion_catalogo(self.renombrado_catalogo_clave or "")
+        return definicion.etiqueta if definicion is not None else ""
+
+    @rx.event
+    def abrir_renombrado_catalogo(
+        self, clave: str, valor_actual: str = ""
+    ) -> None:
+        """Abre el diálogo de renombrado con catálogo, valor y total (RF-7, RF-8)."""
+        if self.exigir_responsable_activo() is None:
+            return
+        definicion = definicion_catalogo(clave or "")
+        if definicion is None:
+            return
+        total, representativa = self._valor_catalogo_para_renombrar(
+            definicion, valor_actual
+        )
+        self._limpiar_estado_renombrado_catalogo()
+        self.renombrado_catalogo_abierto = True
+        self.renombrado_catalogo_clave = definicion.clave
+        self.renombrado_catalogo_valor_actual = representativa
+        self.renombrado_catalogo_valor_nuevo = ""
+        self.renombrado_catalogo_total = total
+        self.renombrado_catalogo_error = None
+        self.aviso_responsable_modal = None
+        self.responsable_error = None
+        self.popover_responsable_abierto = False
+
+    @rx.event
+    def cambiar_valor_nuevo_catalogo(self, valor: str = "") -> None:
+        """Actualiza el campo de valor nuevo y limpia el error anterior (RF-8)."""
+        self.renombrado_catalogo_valor_nuevo = valor or ""
+        self.renombrado_catalogo_error = None
+
+    @rx.event
+    def cancelar_renombrado_catalogo(self, abierto: bool | None = None) -> None:
+        """Cancela el renombrado sin modificar datos ni bitácora (RF-8)."""
+        self._limpiar_estado_renombrado_catalogo()
+        self.aviso_responsable_modal = None
+
+    @rx.event
+    def confirmar_renombrado_catalogo(self) -> None:
+        """Confirma el renombrado en servidor y refresca vistas y filtros (RF-9 a RF-15)."""
+        responsable = self.exigir_responsable_activo()
+        if responsable is None:
+            if self.renombrado_catalogo_abierto:
+                self.renombrado_catalogo_error = (
+                    self.aviso_responsable_modal
+                    or self.responsable_error
+                    or MENSAJE_SELECCIONAR_RESPONSABLE
+                )
+            return
+        clave = self.renombrado_catalogo_clave or ""
+        if not self.renombrado_catalogo_abierto or not clave:
+            return
+        try:
+            resultado = escritura.renombrar_valor_catalogo(
+                clave,
+                self.renombrado_catalogo_valor_actual,
+                self.renombrado_catalogo_valor_nuevo,
+                responsable,
+                datetime.now(),
+            )
+        except (
+            escritura.ErrorValidacion,
+            escritura.ErrorNoEncontrado,
+        ) as error:
+            self.renombrado_catalogo_error = str(error)
+            return
+        except Exception:
+            self.renombrado_catalogo_error = (
+                "No se pudo renombrar el valor del catálogo. Inténtalo de nuevo."
+            )
+            return
+        clave_resultado = str(resultado.get("clave_catalogo") or clave)
+        definicion = definicion_catalogo(clave_resultado)
+        estado_resultado = str(resultado.get("estado") or "")
+        if estado_resultado == RENOMBRADO_ACTUALIZAR and definicion is not None:
+            valor_anterior = resultado.get("valor_anterior")
+            valor_nuevo = resultado.get("valor_nuevo")
+            nuevos_r, nuevos_b = filtros.actualizar_filtros_tras_renombrado(
+                self._filtros_reactivos_actuales(),
+                self._filtros_biblioteca_actuales(),
+                definicion,
+                valor_anterior if isinstance(valor_anterior, str) else None,
+                valor_nuevo if isinstance(valor_nuevo, str) else None,
+            )
+            self._aplicar_filtros_reactivos(nuevos_r)
+            self._aplicar_filtros_biblioteca(nuevos_b)
+            if definicion.tipo_registro == "reactivo":
+                self._recargar_seccion_gestion(SECCION_REACTIVOS)
+            else:
+                self._recargar_seccion_gestion(SECCION_BIBLIOTECA)
+        self._limpiar_estado_renombrado_catalogo()
+        self.aviso_responsable_modal = None
+        self.responsable_error = None
+
     def _combinar_catalogo(self, campo: str, valores: list[object]) -> list[str]:
         extras = self.formulario_catalogo_opciones_extra.get(campo, [])
         return opciones_catalogo([*valores, *extras])
@@ -2043,6 +2904,21 @@ class EstadoConsulta(rx.State):
         extras = self.formulario_catalogo_opciones_extra.get("nfpa_especifico", [])
         return opciones_nfpa([*presentes, *extras])
 
+    @rx.var(cache=True)
+    def catalogo_unidades_cantidad(self) -> list[str]:
+        """Unidades de cantidad presentes y valores nuevos del formulario (RF-20)."""
+        return self._combinar_catalogo(
+            "unidad", [fila.get("unidad") for fila in self.reactivos_datos]
+        )
+
+    @rx.var(cache=True)
+    def catalogo_unidades_concentracion(self) -> list[str]:
+        """Unidades de concentración presentes y valores nuevos (RF-20)."""
+        return self._combinar_catalogo(
+            "concentracion_unidad",
+            [fila.get("concentracion_unidad") for fila in self.reactivos_datos],
+        )
+
     def _resultado_historial_actual(self) -> dict[str, Any]:
         if not self.historial_disponible:
             return _resultado_no_disponible()
@@ -2081,8 +2957,15 @@ class EstadoConsulta(rx.State):
 
     @rx.var(cache=True)
     def resumen_historial(self) -> str:
-        """Resumen «Mostrando X–Y de Z» o «0 resultados»."""
-        return self.resultado_historial["resumen"]
+        """Resumen único «Mostrando X–Y de N» o «0 resultados» (RF-14)."""
+        resultado = self.resultado_historial
+        if not resultado["disponible"]:
+            return ""
+        return formato.resumen_rango(
+            resultado["inicio"],
+            resultado["fin"],
+            resultado["total"] or 0,
+        )
 
     @rx.var(cache=True)
     def hay_anterior_historial(self) -> bool:
@@ -2100,50 +2983,63 @@ class EstadoConsulta(rx.State):
 
     @rx.var(cache=True)
     def kpis_reactivos(self) -> list[dict[str, Any]]:
-        """Cuatro tarjetas KPI de Reactivos con conteo global y estado activo."""
-        if self.reactivos_disponible:
-            agregados: dict[str, int | None] = dict(
-                filtros.agregados_reactivos(self.reactivos_datos)
-            )
-        else:
-            agregados = {
-                "total": None,
-                "Estantes": None,
-                "Nevera": None,
-                "Mesón 3 central": None,
-            }
+        """Tarjetas KPI de Reactivos: «Total» y una por zona presente (RF-19).
 
+        Las zonas se generan dinámicamente desde el inventario vigente con las
+        canónicas primero y las demás alfabéticamente después. La tarjeta sin
+        filtro es la posición 0 (`es_total`) y se rotula «Total»; una zona real
+        con ese texto es otra tarjeta con su nombre accesible propio. Sin datos
+        disponibles solo se muestra «Total» con conteo `None`.
+        """
         zona_activa = _clave(self.r_zona)
         kpis: list[dict[str, Any]] = [
             {
-                "etiqueta": TOTAL_REACTIVOS,
+                "etiqueta": ETIQUETA_TOTAL,
                 "zona": None,
-                "conteo": agregados.get("total"),
+                "conteo": None,
                 "activa": not zona_activa,
+                "es_total": True,
+                "etiqueta_accesible": None,
             }
         ]
-        for zona in ZONAS_REACTIVOS:
+        if not self.reactivos_disponible:
+            return kpis
+
+        agregados = filtros.agregados_reactivos(self.reactivos_datos)
+        kpis[0]["conteo"] = agregados.total
+        for zona, conteo in agregados.zonas:
             kpis.append(
                 {
                     "etiqueta": zona,
                     "zona": zona,
-                    "conteo": agregados.get(zona),
+                    "conteo": conteo,
                     "activa": bool(zona_activa) and zona_activa == _clave(zona),
+                    "es_total": False,
+                    "etiqueta_accesible": filtros.nombre_accesible_tarjeta(
+                        False, "Zona", zona, conteo
+                    ),
                 }
             )
         return kpis
 
     @rx.var(cache=True)
     def kpis_biblioteca(self) -> list[dict[str, Any]]:
-        """Total de Biblioteca y una tarjeta por categoría presente (RF-16)."""
+        """«Total» y una tarjeta por categoría presente (RF-16).
+
+        La tarjeta sin filtro es la posición 0 (`es_total`) y se rotula «Total»;
+        no se identifica comparando el texto visible. Una categoría real
+        llamada «Total» es otra tarjeta con su nombre accesible propio.
+        """
         categoria_activa = _clave(self.b_categoria)
         if not self.biblioteca_disponible:
             return [
                 {
-                    "etiqueta": TOTAL_BIBLIOTECA,
+                    "etiqueta": ETIQUETA_TOTAL,
                     "categoria": None,
                     "conteo": None,
                     "activa": not categoria_activa,
+                    "es_total": True,
+                    "etiqueta_accesible": None,
                 }
             ]
 
@@ -2151,7 +3047,7 @@ class EstadoConsulta(rx.State):
         for indice, (etiqueta, conteo) in enumerate(
             filtros.agregados_biblioteca(self.biblioteca_datos)
         ):
-            es_total = indice == 0 and etiqueta == TOTAL_BIBLIOTECA
+            es_total = indice == 0
             categoria = None if es_total else etiqueta
             if es_total:
                 activa = not categoria_activa
@@ -2165,6 +3061,14 @@ class EstadoConsulta(rx.State):
                     "categoria": categoria,
                     "conteo": conteo,
                     "activa": activa,
+                    "es_total": es_total,
+                    "etiqueta_accesible": (
+                        None
+                        if es_total
+                        else filtros.nombre_accesible_tarjeta(
+                            False, "Categoría", etiqueta, conteo
+                        )
+                    ),
                 }
             )
         return kpis
@@ -2174,7 +3078,7 @@ class EstadoConsulta(rx.State):
         """Total global de Reactivos para el sidebar; `None` en error o carga."""
         if not self.reactivos_disponible:
             return None
-        return filtros.agregados_reactivos(self.reactivos_datos).get("total")
+        return filtros.agregados_reactivos(self.reactivos_datos).total
 
     @rx.var(cache=True)
     def total_biblioteca(self) -> int | None:
@@ -2189,7 +3093,13 @@ class EstadoConsulta(rx.State):
 
     @rx.var(cache=True)
     def ubicaciones_reactivos(self) -> list[dict[str, str]]:
-        """Ubicaciones no vacías agrupables por zona, sin recortar por filtros."""
+        """Ubicaciones no vacías agrupables por zona, sin recortar por filtros.
+
+        Cada entrada expone `zona`, la ubicación representativa, su etiqueta
+        visible y `valor`, el identificador determinista del par
+        (zona, ubicación) que distingue una misma ubicación en zonas distintas
+        (RF-18).
+        """
         if not self.reactivos_disponible:
             return []
         return [
@@ -2197,6 +3107,7 @@ class EstadoConsulta(rx.State):
                 "zona": opcion.zona,
                 "ubicacion": opcion.ubicacion,
                 "etiqueta": opcion.etiqueta_visible,
+                "valor": opcion.valor,
             }
             for opcion in filtros.opciones_ubicacion(self.reactivos_datos)
         ]
@@ -2224,16 +3135,35 @@ class EstadoConsulta(rx.State):
                 )
             indice_por_zona[zona].append(
                 OpcionUbicacionEstado(
-                    ubicacion=opcion["ubicacion"],
+                    ubicacion=opcion["valor"],
                     etiqueta=opcion["etiqueta"],
+                    valor=opcion["valor"],
                 )
             )
         return grupos
 
     @rx.var(cache=True)
     def r_ubicacion_selector(self) -> str:
-        """Valor del selector de ubicación; centinela cuando es «Todas» (RF-13)."""
-        return self.r_ubicacion or VALOR_TODAS_UBICACIONES
+        """Valor del selector de ubicación: par zona-ubicación o «Todas» (RF-13, RF-18)."""
+        if (
+            not self.reactivos_disponible
+            or not self.r_ubicacion
+            or not str(self.r_ubicacion).strip()
+        ):
+            return VALOR_TODAS_UBICACIONES
+        clave_zona = clave_valor_catalogo(self.r_zona)
+        clave_ubicacion = clave_valor_catalogo(self.r_ubicacion)
+        candidatas = [
+            opcion
+            for opcion in filtros.opciones_ubicacion(self.reactivos_datos)
+            if clave_valor_catalogo(opcion.ubicacion) == clave_ubicacion
+        ]
+        for opcion in candidatas:
+            if clave_zona is None or clave_valor_catalogo(opcion.zona) == clave_zona:
+                return opcion.valor
+        if candidatas:
+            return candidatas[0].valor
+        return VALOR_TODAS_UBICACIONES
 
     # ------------------------------------------------------------------
     # Derivados: resultados filtrados, ordenados y paginados
@@ -2362,8 +3292,8 @@ class EstadoConsulta(rx.State):
         return None
 
     @rx.var(cache=True)
-    def ficha_bloques(self) -> list[dict[str, str]]:
-        """Bloques etiqueta/valor de la ficha abierta (16 o 5 según origen)."""
+    def ficha_secciones(self) -> list[SeccionFichaEstado]:
+        """Secciones de la ficha abierta agrupadas como en `formato` (RF-8)."""
         if self.ficha_origen == SECCION_REACTIVOS:
             if not self.reactivos_disponible:
                 return []
@@ -2372,8 +3302,8 @@ class EstadoConsulta(rx.State):
             )
             if registro is None:
                 return []
-            bloques = formato.bloques_detalle_reactivo(registro)
-        elif self.ficha_origen == SECCION_BIBLIOTECA:
+            return formato.secciones_detalle_reactivo(registro)
+        if self.ficha_origen == SECCION_BIBLIOTECA:
             if not self.biblioteca_disponible:
                 return []
             registro = self._registro_por_id(
@@ -2381,13 +3311,39 @@ class EstadoConsulta(rx.State):
             )
             if registro is None:
                 return []
-            bloques = formato.bloques_detalle_biblioteca(registro)
-        else:
-            return []
+            return formato.secciones_detalle_biblioteca(registro)
+        return []
 
+    @rx.var(cache=True)
+    def ficha_resumen(self) -> list[dict[str, object]]:
+        """Resumen rápido de la ficha abierta (RF-28, RF-29)."""
+        if self.ficha_origen == SECCION_REACTIVOS:
+            if not self.reactivos_disponible:
+                return []
+            registro = self._registro_por_id(
+                self.reactivos_datos, self.ficha_id
+            )
+            if registro is None:
+                return []
+            return formato.resumen_rapido_ficha(registro, SECCION_REACTIVOS)
+        if self.ficha_origen == SECCION_BIBLIOTECA:
+            if not self.biblioteca_disponible:
+                return []
+            registro = self._registro_por_id(
+                self.biblioteca_datos, self.ficha_id
+            )
+            if registro is None:
+                return []
+            return formato.resumen_rapido_ficha(registro, SECCION_BIBLIOTECA)
+        return []
+
+    @rx.var(cache=True)
+    def ficha_bloques(self) -> list[dict[str, str]]:
+        """Vista plana de bloques de la ficha para las vistas heredadas (RF-8)."""
         return [
             {"etiqueta": etiqueta, "valor": valor}
-            for etiqueta, valor in bloques
+            for seccion in self.ficha_secciones
+            for etiqueta, valor in seccion["bloques"]
         ]
 
     @rx.var(cache=True)
@@ -2402,13 +3358,59 @@ class EstadoConsulta(rx.State):
             return None
         return alertas.estado_alerta(registro)
 
+    def _registro_ficha_actual(self) -> dict[str, Any] | None:
+        """Registro de la ficha abierta según su origen, o `None` si no existe."""
+        if self.ficha_origen == SECCION_REACTIVOS:
+            if not self.reactivos_disponible:
+                return None
+            return self._registro_por_id(self.reactivos_datos, self.ficha_id)
+        if self.ficha_origen == SECCION_BIBLIOTECA:
+            if not self.biblioteca_disponible:
+                return None
+            return self._registro_por_id(self.biblioteca_datos, self.ficha_id)
+        return None
+
+    @rx.var(cache=True)
+    def ficha_nfpa_salud(self) -> int | None:
+        """Nivel NFPA de salud del registro abierto para el indicador de la ficha."""
+        registro = self._registro_ficha_actual()
+        return registro.get("nfpa_salud") if registro else None
+
+    @rx.var(cache=True)
+    def ficha_nfpa_inflamabilidad(self) -> int | None:
+        """Nivel NFPA de inflamabilidad del registro abierto."""
+        registro = self._registro_ficha_actual()
+        return registro.get("nfpa_inflamabilidad") if registro else None
+
+    @rx.var(cache=True)
+    def ficha_nfpa_reactividad(self) -> int | None:
+        """Nivel NFPA de reactividad del registro abierto."""
+        registro = self._registro_ficha_actual()
+        return registro.get("nfpa_reactividad") if registro else None
+
+    @rx.var(cache=True)
+    def ficha_nfpa_especifico(self) -> str | None:
+        """Peligro específico NFPA del registro abierto."""
+        registro = self._registro_ficha_actual()
+        return registro.get("nfpa_especifico") if registro else None
+
     @rx.var(cache=True)
     def ficha_titulo(self) -> str:
-        """Nombre o título del registro de la ficha para su etiqueta accesible."""
+        """Nombre o título del registro de la ficha."""
         bloques = self.ficha_bloques
         if not bloques:
             return "Detalle del registro"
         return bloques[0]["valor"]
+
+    @rx.var(cache=True)
+    def ficha_titulo_accesible(self) -> str:
+        """Título accesible de la raíz modal según el modo activo (RF-7, RF-41)."""
+        es_reactivo = self.ficha_origen == SECCION_REACTIVOS
+        if self.ficha_modo == FICHA_MODO_EDITAR:
+            return "Editar reactivo" if es_reactivo else "Editar material"
+        if self.ficha_modo == FICHA_MODO_DESCUENTO:
+            return "Descontar consumo"
+        return self.ficha_titulo
 
     @rx.var(cache=True)
     def ficha_dom_id(self) -> str:

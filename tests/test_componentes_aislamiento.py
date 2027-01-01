@@ -9,6 +9,7 @@ datos de consulta ni las páginas del inventario.
 from __future__ import annotations
 
 import ast
+import re
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -18,11 +19,15 @@ ARCHIVOS = {
     "marca": COMPONENTES / "marca.py",
     "nfpa_badge": COMPONENTES / "nfpa_badge.py",
     "data_table_shell": COMPONENTES / "data_table_shell.py",
-    "selector_responsable": COMPONENTES / "selector_responsable.py",
     "historial": COMPONENTES / "historial.py",
     "extensible_select": COMPONENTES / "extensible_select.py",
     "dialogo_confirmacion": COMPONENTES / "dialogo_confirmacion.py",
     "alerta_stock": COMPONENTES / "alerta_stock.py",
+    "esqueleto": COMPONENTES / "esqueleto.py",
+    "catalogo": COMPONENTES / "catalogo.py",
+    "dialogos_gestion": COMPONENTES / "dialogos_gestion.py",
+    "filtros": COMPONENTES / "filtros.py",
+    "perfil_responsable": COMPONENTES / "perfil_responsable.py",
 }
 
 #: Módulos del proyecto de los que los componentes reutilizables no deben depender.
@@ -94,18 +99,6 @@ def test_api_publica_minima_de_cada_componente() -> None:
     assert {"salud", "inflamabilidad", "reactividad", "especifico"} <= argumentos_nfpa
     argumentos_tabla = _argumentos_funcion("data_table_shell", "data_table_shell")
     assert {"columnas", "filas", "on_row_click"} <= argumentos_tabla
-    argumentos_responsable = _argumentos_funcion(
-        "selector_responsable", "selector_responsable"
-    )
-    assert {
-        "responsables",
-        "valor",
-        "on_seleccionar",
-        "entrada",
-        "on_cambiar_entrada",
-        "on_agregar",
-        "error",
-    } <= argumentos_responsable
     argumentos_historial = _argumentos_funcion("historial", "historial")
     assert {
         "filas",
@@ -138,9 +131,78 @@ def test_api_publica_minima_de_cada_componente() -> None:
         "mensaje",
         "on_confirmar",
         "on_cancelar",
+        "contenido",
     } <= argumentos_dialogo
     argumentos_alerta = _argumentos_funcion("alerta_stock", "alerta_stock")
     assert "estado" in argumentos_alerta
+    argumentos_catalogo = _argumentos_funcion("catalogo", "seccion_catalogos")
+    assert {
+        "catalogos",
+        "cargado",
+        "error",
+        "on_reintentar",
+        "on_renombrar",
+    } <= argumentos_catalogo
+    argumentos_esqueleto = _argumentos_funcion("esqueleto", "esqueleto_catalogos")
+    assert argumentos_esqueleto == set()
+    argumentos_renombrar_catalogo = _argumentos_funcion(
+        "dialogos_gestion", "dialogo_renombrar_catalogo"
+    )
+    assert {
+        "abierto",
+        "etiqueta_catalogo",
+        "valor_actual",
+        "valor_nuevo",
+        "total",
+        "on_cambiar_valor",
+        "on_confirmar",
+        "on_cancelar",
+        "error",
+    } <= argumentos_renombrar_catalogo
+    argumentos_renombrar_responsable = _argumentos_funcion(
+        "dialogos_gestion", "dialogo_renombrar_responsable"
+    )
+    assert {
+        "abierto",
+        "nombre_actual",
+        "nombre_nuevo",
+        "on_cambiar_nombre",
+        "on_guardar",
+        "on_cancelar",
+        "error",
+    } <= argumentos_renombrar_responsable
+    argumentos_eliminar_responsable = _argumentos_funcion(
+        "dialogos_gestion", "dialogo_eliminar_responsable"
+    )
+    assert {
+        "abierto",
+        "mensaje",
+        "on_confirmar",
+        "on_cancelar",
+        "error",
+    } <= argumentos_eliminar_responsable
+    argumentos_boton_limpiar = _argumentos_funcion(
+        "filtros", "boton_limpiar_filtros"
+    )
+    assert {
+        "on_click",
+        "etiqueta",
+        "habilitado",
+        "etiqueta_accesible",
+    } <= argumentos_boton_limpiar
+    argumentos_perfil = _argumentos_funcion("perfil_responsable", "perfil_responsable")
+    assert {
+        "nombre",
+        "responsables",
+        "entrada",
+        "error",
+        "abierto",
+        "on_seleccionar",
+        "on_agregar",
+        "on_renombrar",
+        "on_eliminar",
+        "id_prefijo",
+    } <= argumentos_perfil
 
 
 def test_ningun_componente_importa_modulos_del_inventario() -> None:
@@ -196,6 +258,75 @@ def test_reutilizables_consumen_variables_css_del_tema() -> None:
         )
 
 
+_RE_COLOR_LITERAL = re.compile(
+    r"#[0-9a-fA-F]{3,8}\b|(?<![A-Za-z0-9_-])(?:rgba?|hsla?)\s*\(",
+    re.IGNORECASE,
+)
+
+
+def _docstrings(arbol: ast.AST) -> set[int]:
+    ids: set[int] = set()
+    for nodo in ast.walk(arbol):
+        if isinstance(
+            nodo, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+        ):
+            cuerpo = getattr(nodo, "body", [])
+            if (
+                cuerpo
+                and isinstance(cuerpo[0], ast.Expr)
+                and isinstance(cuerpo[0].value, ast.Constant)
+                and isinstance(cuerpo[0].value.value, str)
+            ):
+                ids.add(id(cuerpo[0].value))
+    return ids
+
+
+def _quitar_var(texto: str) -> str:
+    """Elimina `var(...)` balanceados para dejar solo colores fuera de token."""
+    resultado: list[str] = []
+    indice = 0
+    while indice < len(texto):
+        if texto[indice : indice + 4].lower() == "var(":
+            profundidad = 1
+            indice += 4
+            while indice < len(texto) and profundidad:
+                if texto[indice] == "(":
+                    profundidad += 1
+                elif texto[indice] == ")":
+                    profundidad -= 1
+                indice += 1
+            continue
+        resultado.append(texto[indice])
+        indice += 1
+    return "".join(resultado)
+
+
+def test_colores_solo_dentro_de_tokens_con_reserva() -> None:
+    infracciones: list[str] = []
+    for nombre in (
+        "catalogo",
+        "dialogos_gestion",
+        "esqueleto",
+        "dialogo_confirmacion",
+        "filtros",
+        "perfil_responsable",
+    ):
+        arbol = _arbol(nombre)
+        ignorar = _docstrings(arbol)
+        for nodo in ast.walk(arbol):
+            if (
+                isinstance(nodo, ast.Constant)
+                and isinstance(nodo.value, str)
+                and id(nodo) not in ignorar
+            ):
+                if _RE_COLOR_LITERAL.search(_quitar_var(nodo.value)):
+                    infracciones.append(
+                        f"{nombre}.py: color literal fuera de var(--tema-...): "
+                        f"{nodo.value!r}"
+                    )
+    assert not infracciones, "\n".join(infracciones)
+
+
 def test_init_exporta_los_componentes_reutilizables() -> None:
     ruta = COMPONENTES / "__init__.py"
     assert ruta.is_file(), "Falta inventario_ibe/components/__init__.py"
@@ -215,11 +346,15 @@ def test_init_exporta_los_componentes_reutilizables() -> None:
         "marca",
         "nfpa_badge",
         "data_table_shell",
-        "selector_responsable",
         "historial",
         "extensible_select",
         "dialogo_confirmacion",
         "alerta_stock",
+        "seccion_catalogos",
+        "dialogo_renombrar_catalogo",
+        "dialogo_renombrar_responsable",
+        "dialogo_eliminar_responsable",
+        "esqueleto_catalogos",
     } <= exportados
 
 

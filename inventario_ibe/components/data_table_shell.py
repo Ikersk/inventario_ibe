@@ -5,10 +5,11 @@ Recibe columnas, filas ya preparadas (primitivos o componentes), estado vacío,
 paginación y callbacks por argumento; no conoce los modelos, el estado, los
 datos de consulta ni las páginas del inventario.
 
-Incluye cabecera, filas enfocables y activables con Enter/Espacio (sin
-desplazar la página), prioridad de columnas en móvil (≤768 px), estado vacío,
-paginación con botones deshabilitados en extremos, página actual y resumen
-«Mostrando X–Y de Z» o «0 resultados».
+Incluye un panel contenedor de nivel 2, cabeceras estilizadas, filas enfocables
+y activables con Enter/Espacio (sin desplazar la página), chevron estático de
+pista, celdas de una línea con elipsis y valor completo accesible, prioridad de
+columnas en móvil (≤768 px), estado vacío, paginación con botones deshabilitados
+en extremos, página actual y resumen «Mostrando X–Y de N» o «0 resultados».
 """
 
 from __future__ import annotations
@@ -24,23 +25,23 @@ AUSENTE = "—"
 RESUMEN_VACIO = "0 resultados"
 MENSAJE_VACIO_POR_DEFECTO = "No hay resultados para mostrar."
 
-_FUENTE_MONOESPACIADA = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+_FUENTE_MONOESPACIADA = "var(--tema-fuente-mono, \"JetBrains Mono\", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace)"
 
 # Tokens de la paleta de tema con reserva clara; el componente no conoce `tema` (RF-22).
-_TEMA_SUPERFICIE = "var(--tema-superficie, #FFFFFF)"
-_TEMA_SUPERFICIE_ALTERNA = "var(--tema-superficie-alterna, #F9FAFB)"
-_TEMA_SUPERFICIE_HOVER = "var(--tema-superficie-hover, #EFF6FF)"
-_TEMA_TEXTO_PRINCIPAL = "var(--tema-texto-principal, #111827)"
-_TEMA_TEXTO_SECUNDARIO = "var(--tema-texto-secundario, #4B5563)"
-_TEMA_BORDE = "var(--tema-borde, #D1D5DB)"
-_TEMA_BORDE_FUERTE = "var(--tema-borde-fuerte, #6B7280)"
-_TEMA_ANILLO_FOCO = "var(--tema-anillo-foco, #1D4ED8)"
-_TEMA_ESTADO_VACIO_FONDO = "var(--tema-estado-vacio-fondo, #F9FAFB)"
-_TEMA_ESTADO_VACIO_BORDE = "var(--tema-estado-vacio-borde, #6B7280)"
-_TEMA_ESTADO_VACIO_TEXTO = "var(--tema-estado-vacio-texto, #111827)"
-_TEMA_DESHABILITADO_FONDO = "var(--tema-deshabilitado-fondo, #F3F4F6)"
-_TEMA_DESHABILITADO_TEXTO = "var(--tema-deshabilitado-texto, #9CA3AF)"
-_TEMA_DESHABILITADO_BORDE = "var(--tema-deshabilitado-borde, #D1D5DB)"
+_TEMA_SUPERFICIE = "var(--tema-superficie, #F8FAFC)"
+_TEMA_SUPERFICIE_ALTERNA = "var(--tema-superficie-alterna, #EEF2F6)"
+_TEMA_SUPERFICIE_HOVER = "var(--tema-superficie-hover, #E2E8F0)"
+_TEMA_TEXTO_PRINCIPAL = "var(--tema-texto-principal, #0F172A)"
+_TEMA_TEXTO_SECUNDARIO = "var(--tema-texto-secundario, #475569)"
+_TEMA_BORDE = "var(--tema-borde, #7C8AA0)"
+_TEMA_BORDE_FUERTE = "var(--tema-borde-fuerte, #56657A)"
+_TEMA_ANILLO_FOCO = "var(--tema-anillo-foco, #1D4E89)"
+_TEMA_ESTADO_VACIO_FONDO = "var(--tema-estado-vacio-fondo, #EEF2F6)"
+_TEMA_ESTADO_VACIO_BORDE = "var(--tema-estado-vacio-borde, #56657A)"
+_TEMA_ESTADO_VACIO_TEXTO = "var(--tema-estado-vacio-texto, #0F172A)"
+_TEMA_DESHABILITADO_FONDO = "var(--tema-deshabilitado-fondo, #E2E8F0)"
+_TEMA_DESHABILITADO_TEXTO = "var(--tema-deshabilitado-texto, #64748B)"
+_TEMA_DESHABILITADO_BORDE = "var(--tema-deshabilitado-borde, #7C8AA0)"
 
 _JS_ACTIVAR_FILA = (
     "(event) => {"
@@ -52,26 +53,44 @@ _JS_ACTIVAR_FILA = (
 )
 
 _ESTILOS_TABLA = """
+.rx-dt-panel {
+  background-color: var(--tema-superficie, #F8FAFC);
+  border: 1px solid var(--tema-borde, #7C8AA0);
+  border-radius: var(--tema-radio-control, 6px);
+  padding: var(--tema-espaciado-12, 12px);
+  box-sizing: border-box;
+}
 .rx-dt-tabla {
   width: 100%;
   max-width: 100%;
   border-collapse: collapse;
-  table-layout: fixed;
+  table-layout: auto;
 }
-.rx-dt-tabla th,
-.rx-dt-tabla td {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  word-break: break-word;
+.rx-dt-tabla th {
+  text-transform: none;
+}
+.rx-dt-una-linea {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rx-dt-pista {
+  width: 4%;
+  min-width: 2.5rem;
+  white-space: nowrap;
+  text-align: right;
 }
 .rx-dt-fila-interactiva {
   cursor: pointer;
 }
 .rx-dt-fila-interactiva:hover {
-  background-color: var(--tema-superficie-hover, #EFF6FF) !important;
+  background-color: var(--tema-superficie-hover, #E2E8F0) !important;
+}
+.rx-dt-fila-interactiva:hover td {
+  background-color: transparent;
 }
 .rx-dt-fila-interactiva:focus-visible {
-  outline: 2px solid var(--tema-anillo-foco, #1D4ED8);
+  outline: 2px solid var(--tema-anillo-foco, #1D4E89);
   outline-offset: -2px;
 }
 .rx-dt-boton:disabled {
@@ -79,12 +98,18 @@ _ESTILOS_TABLA = """
   cursor: not-allowed;
 }
 .rx-dt-boton:focus-visible {
-  outline: 2px solid var(--tema-anillo-foco, #1D4ED8);
+  outline: 2px solid var(--tema-anillo-foco, #1D4E89);
   outline-offset: 2px;
 }
 @media (max-width: 768px) {
   .rx-dt-tabla .rx-dt-opcional {
     display: none;
+  }
+  .rx-dt-pista {
+    display: table-cell !important;
+  }
+  .rx-dt-boton {
+    min-height: var(--tema-altura-control-movil, 44px) !important;
   }
 }
 """
@@ -99,6 +124,11 @@ class ColumnaTabla:
     monoespaciada: bool = False
     prioritaria_movil: bool = False
     ancho: str | None = None
+    proporcion: str | None = None
+    ancho_minimo: str | None = None
+    una_linea: bool = True
+    principal: bool = False
+    tabular: bool = False
 
 
 def _es_var(valor: Any) -> bool:
@@ -130,8 +160,7 @@ def _texto_celda(valor: Any) -> Any:
     if _es_componente(valor):
         return valor
     if _es_var(valor):
-        texto = rx.Var(_js_expr=f"String({str(valor)})", _var_type=str).to(str)
-        limpio = texto.strip()
+        limpio = rx.cond(valor.is_none(), "", valor.to_string().strip('"'))
         ausente = rx.cond(valor.is_none(), True, limpio.length() == 0)
         return rx.cond(ausente, AUSENTE, limpio)
     if valor is None:
@@ -155,43 +184,78 @@ def _a_texto(valor: Any) -> Any:
 
 
 def _clase_celda(columna: ColumnaTabla) -> str:
+    clases = ["rx-dt-celda"]
     if columna.prioritaria_movil:
-        return "rx-dt-celda rx-dt-prioritaria"
-    return "rx-dt-celda rx-dt-opcional"
+        clases.append("rx-dt-prioritaria")
+    else:
+        clases.append("rx-dt-opcional")
+    if columna.una_linea:
+        clases.append("rx-dt-una-linea")
+    if columna.principal:
+        clases.append("rx-dt-principal")
+    return " ".join(clases)
 
 
-def _estilo_celda(columna: ColumnaTabla, *, cabecera: bool = False) -> dict[str, Any]:
+def _estilo_celda(
+    columna: ColumnaTabla,
+    *,
+    cabecera: bool = False,
+    es_principal: bool = False,
+) -> dict[str, Any]:
     estilo: dict[str, Any] = {
-        "padding": "0.5rem 0.6rem",
+        "padding": "var(--tema-espaciado-8, 8px) var(--tema-espaciado-12, 12px)",
         "text_align": "left",
-        "vertical_align": "top",
-        "min_width": "0",
-        "overflow_wrap": "anywhere",
-        "word_break": "break-word",
+        "vertical_align": "middle",
+        "min_width": columna.ancho_minimo or "0",
         "line_height": "1.35",
     }
+    if columna.una_linea:
+        estilo.update(
+            {
+                "white_space": "nowrap",
+                "overflow": "hidden",
+                "text_overflow": "ellipsis",
+                "max_width": "0",
+            }
+        )
+    else:
+        estilo.update(
+            {
+                "overflow_wrap": "anywhere",
+                "word_break": "break-word",
+            }
+        )
     if cabecera:
         estilo.update(
             {
-                "background_color": _TEMA_SUPERFICIE,
-                "color": _TEMA_TEXTO_PRINCIPAL,
-                "font_size": "0.75rem",
-                "font_weight": "700",
-                "letter_spacing": "0.02em",
-                "border_bottom": f"2px solid {_TEMA_BORDE_FUERTE}",
+                "background_color": _TEMA_SUPERFICIE_ALTERNA,
+                "color": _TEMA_TEXTO_SECUNDARIO,
+                "font_size": "var(--tema-texto-nivel-4, 12px)",
+                "font_weight": "var(--tema-peso-medio, 500)",
+                "text_transform": "none",
+                "border_bottom": f"1px solid {_TEMA_BORDE}",
             }
         )
     else:
         estilo.update(
             {
                 "color": _TEMA_TEXTO_PRINCIPAL,
-                "font_size": "0.8125rem",
+                "font_size": "var(--tema-texto-nivel-3, 14px)",
+                "font_weight": (
+                    "var(--tema-peso-medio, 500)"
+                    if columna.principal
+                    else "var(--tema-peso-regular, 400)"
+                ),
                 "border_bottom": f"1px solid {_TEMA_BORDE}",
             }
         )
-    if columna.monoespaciada:
+    if columna.monoespaciada and not cabecera:
         estilo["font_family"] = _FUENTE_MONOESPACIADA
-    if columna.ancho:
+    if columna.tabular:
+        estilo["font_variant_numeric"] = "tabular-nums"
+    if columna.proporcion:
+        estilo["width"] = columna.proporcion
+    elif columna.ancho:
         estilo["width"] = columna.ancho
     return estilo
 
@@ -224,8 +288,7 @@ def _nombre_accesible_por_defecto(
     if valor is None or _es_componente(valor):
         return "Abrir detalle del registro"
     if _es_var(valor):
-        texto = rx.Var(_js_expr=f"String({str(valor)})", _var_type=str).to(str)
-        limpio = texto.strip()
+        limpio = rx.cond(valor.is_none(), "", valor.to_string().strip('"'))
         ausente = rx.cond(valor.is_none(), True, limpio.length() == 0)
         return rx.cond(
             ausente,
@@ -317,16 +380,16 @@ def _boton_pagina(
         "disabled": deshabilitado_efectivo,
         "class_name": "rx-dt-boton",
         "style": {
-            "min_height": "2.75rem",
+            "min_height": "var(--tema-altura-control-escritorio, 36px)",
             "min_width": "2.75rem",
-            "padding": "0.45rem 0.8rem",
+            "padding": "var(--tema-espaciado-8, 8px) var(--tema-espaciado-12, 12px)",
             "border": "1px solid",
             "border_color": _elegir(
                 deshabilitado_efectivo,
                 _TEMA_DESHABILITADO_BORDE,
                 _TEMA_BORDE_FUERTE,
             ),
-            "border_radius": "6px",
+            "border_radius": "var(--tema-radio-control, 6px)",
             "background_color": _elegir(
                 deshabilitado_efectivo,
                 _TEMA_DESHABILITADO_FONDO,
@@ -337,8 +400,8 @@ def _boton_pagina(
                 _TEMA_DESHABILITADO_TEXTO,
                 _TEMA_TEXTO_PRINCIPAL,
             ),
-            "font_size": "0.8125rem",
-            "font_weight": "600",
+            "font_size": "var(--tema-texto-nivel-3, 14px)",
+            "font_weight": "var(--tema-peso-medio, 500)",
             "cursor": "pointer",
         },
         "custom_attrs": {"aria-label": etiqueta_accesible},
@@ -357,8 +420,8 @@ def _crear_estado_vacio(
             style={
                 "margin": "0",
                 "color": _TEMA_ESTADO_VACIO_TEXTO,
-                "font_size": "0.875rem",
-                "font_weight": "600",
+                "font_size": "var(--tema-texto-nivel-3, 14px)",
+                "font_weight": "var(--tema-peso-medio, 500)",
             },
         )
     ]
@@ -372,15 +435,59 @@ def _crear_estado_vacio(
             "flex_direction": "column",
             "align_items": "center",
             "justify_content": "center",
-            "gap": "0.75rem",
+            "gap": "var(--tema-espaciado-12, 12px)",
             "width": "100%",
             "min_width": "0",
-            "padding": "1.5rem 1rem",
+            "padding": "var(--tema-espaciado-24, 24px) var(--tema-espaciado-16, 16px)",
             "background_color": _TEMA_ESTADO_VACIO_FONDO,
             "border": f"1px dashed {_TEMA_ESTADO_VACIO_BORDE}",
-            "border_radius": "8px",
+            "border_radius": "var(--tema-radio-control, 6px)",
             "text_align": "center",
         },
+    )
+
+
+def _celda_pista(cabecera: bool = False) -> rx.Component:
+    """Celda estrecha con el chevron estático de pista de fila clicable (RF-6)."""
+    estilo: dict[str, Any] = {
+        "width": "4%",
+        "min_width": "2.5rem",
+        "padding": "var(--tema-espaciado-8, 8px) var(--tema-espaciado-12, 12px)",
+        "text_align": "right",
+        "vertical_align": "middle",
+        "border_bottom": f"1px solid {_TEMA_BORDE}",
+    }
+    if cabecera:
+        estilo.update(
+            {
+                "background_color": _TEMA_SUPERFICIE_ALTERNA,
+                "border_bottom": f"1px solid {_TEMA_BORDE}",
+            }
+        )
+    return (
+        rx.el.th(
+            "",
+            class_name="rx-dt-celda rx-dt-pista rx-dt-prioritaria",
+            style=estilo,
+            custom_attrs={"aria-hidden": "true"},
+        )
+        if cabecera
+        else rx.el.td(
+            rx.icon(
+                "chevron-right",
+                size=16,
+                stroke_width=2,
+                custom_attrs={"aria-hidden": "true"},
+                style={
+                    "color": _TEMA_TEXTO_SECUNDARIO,
+                    "display": "block",
+                    "margin_left": "auto",
+                    "flex_shrink": 0,
+                },
+            ),
+            class_name="rx-dt-celda rx-dt-pista rx-dt-prioritaria",
+            style=estilo,
+        )
     )
 
 
@@ -406,6 +513,7 @@ def data_table_shell(
     etiqueta_tabla: str | None = None,
     prefijo_id_fila: str | None = None,
     mostrar_cabecera: bool = True,
+    pista_estatica: bool = True,
     class_name: str | None = None,
 ) -> rx.Component:
     """Tabla paginada reutilizable.
@@ -439,26 +547,43 @@ def data_table_shell(
             (`prefijo + id`); permite devolver el foco a la fila que abrió un
             diálogo externo.
         mostrar_cabecera: Si es `True`, muestra la fila de cabecera.
+        pista_estatica: Si es `True` y la fila es clicable, añade el chevron
+            estático decorativo de pista al final de la fila.
         class_name: Clase CSS opcional para el contenedor.
     """
     if not columnas:
         raise ValueError("data_table_shell requiere al menos una columna.")
 
+    indice_principal = next(
+        (indice for indice, columna in enumerate(columnas) if columna.principal),
+        0,
+    )
+    mostrar_pista = pista_estatica and on_row_click is not None
+
     def _render_fila(fila: Any, indice: int = 0) -> rx.Component:
         celdas: list[rx.Component] = []
-        for columna in columnas:
+        for indice_columna, columna in enumerate(columnas):
             if render_celda is not None:
                 valor = render_celda(columna, fila)
             else:
                 valor = _valor_celda(fila, columna.clave)
             contenido = valor if _es_componente(valor) else _texto_celda(valor)
+            attrs_celda: dict[str, Any] = {}
+            if columna.una_linea and not _es_componente(contenido):
+                attrs_celda["title"] = contenido
             celdas.append(
                 rx.el.td(
                     contenido,
                     class_name=_clase_celda(columna),
-                    style=_estilo_celda(columna),
+                    style=_estilo_celda(
+                        columna,
+                        es_principal=indice_columna == indice_principal,
+                    ),
+                    custom_attrs=attrs_celda or None,
                 )
             )
+        if mostrar_pista:
+            celdas.append(_celda_pista())
 
         id_fila = _valor_celda(fila, clave_id)
         evento = None
@@ -501,11 +626,17 @@ def data_table_shell(
                 rx.el.th(
                     columna.etiqueta,
                     class_name=_clase_celda(columna),
-                    style=_estilo_celda(columna, cabecera=True),
+                    style=_estilo_celda(
+                        columna,
+                        cabecera=True,
+                        es_principal=indice_columna == indice_principal,
+                    ),
                     custom_attrs={"scope": "col"},
                 )
-                for columna in columnas
+                for indice_columna, columna in enumerate(columnas)
             ]
+            if mostrar_pista:
+                cabeceras.append(_celda_pista(cabecera=True))
             partes.append(rx.el.thead(rx.el.tr(*cabeceras)))
 
         if _es_var(filas):
@@ -527,7 +658,7 @@ def data_table_shell(
                 "width": "100%",
                 "max_width": "100%",
                 "border_collapse": "collapse",
-                "table_layout": "fixed",
+                "table_layout": "auto",
             },
             custom_attrs=attrs_tabla,
         )
@@ -573,7 +704,8 @@ def data_table_shell(
             style={
                 "margin": "0",
                 "color": _TEMA_TEXTO_SECUNDARIO,
-                "font_size": "0.8125rem",
+                "font_size": "var(--tema-texto-nivel-4, 12px)",
+                "font_variant_numeric": "tabular-nums",
             },
         ),
         rx.el.div(
@@ -582,15 +714,16 @@ def data_table_shell(
                 texto_pagina,
                 style={
                     "color": _TEMA_TEXTO_PRINCIPAL,
-                    "font_size": "0.8125rem",
-                    "font_weight": "600",
+                    "font_size": "var(--tema-texto-nivel-4, 12px)",
+                    "font_weight": "var(--tema-peso-medio, 500)",
+                    "font_variant_numeric": "tabular-nums",
                 },
             ),
             boton_siguiente,
             style={
                 "display": "flex",
                 "align_items": "center",
-                "gap": "0.5rem",
+                "gap": "var(--tema-espaciado-8, 8px)",
                 "flex_wrap": "wrap",
             },
         ),
@@ -598,22 +731,29 @@ def data_table_shell(
             "display": "flex",
             "align_items": "center",
             "justify_content": "space-between",
-            "gap": "0.75rem",
+            "gap": "var(--tema-espaciado-12, 12px)",
             "flex_wrap": "wrap",
             "width": "100%",
             "min_width": "0",
-            "margin_top": "0.75rem",
+            "margin_top": "var(--tema-espaciado-8, 8px)",
         },
     )
 
+    clases_panel = "rx-dt-panel" + (f" {class_name}" if class_name else "")
     return rx.el.div(
         rx.el.style(_ESTILOS_TABLA),
         contenido,
         barra_paginacion,
-        class_name=class_name,
+        class_name=clases_panel,
         style={
             "width": "100%",
             "max_width": "100%",
             "min_width": "0",
+            "background_color": _TEMA_SUPERFICIE,
+            "border": f"1px solid {_TEMA_BORDE}",
+            "border_radius": "var(--tema-radio-control, 6px)",
+            "padding": "var(--tema-espaciado-12, 12px)",
+            "box_sizing": "border-box",
+            "overflow_x": "auto",
         },
     )

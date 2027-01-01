@@ -16,10 +16,6 @@ import reflex as rx
 from inventario_ibe.estado import EstadoConsulta, ID_UPLOAD_IMPORTACION
 
 TEXTO_TITULO = "Importar .xlsx"
-TEXTO_DESCRIPCION = (
-    "Selecciona un archivo .xlsx con el formato simple de una fila: hojas "
-    "«Reactivos» y/o «Biblioteca». Se valida antes de escribir nada."
-)
 TEXTO_SELECCION = "Arrastra un archivo .xlsx aquí o haz clic para seleccionarlo."
 TEXTO_SELECCION_AYUDA = (
     "El archivo se lee en modo solo lectura; nunca se modifica ni se reemplaza "
@@ -37,14 +33,14 @@ TEXTO_EFECTO = (
     "los registros existentes. Si hay duplicados, se conservan al confirmar."
 )
 
-_VAR_SUPERFICIE = "var(--tema-superficie, #FFFFFF)"
-_VAR_SUPERFICIE_ALTERNA = "var(--tema-superficie-alterna, #F9FAFB)"
-_VAR_TEXTO_PRINCIPAL = "var(--tema-texto-principal, #111827)"
-_VAR_TEXTO_SECUNDARIO = "var(--tema-texto-secundario, #4B5563)"
-_VAR_BORDE = "var(--tema-borde, #D1D5DB)"
-_VAR_BORDE_FUERTE = "var(--tema-borde-fuerte, #6B7280)"
-_VAR_ACENTO = "var(--tema-acento, #1D4ED8)"
-_VAR_TEXTO_SOBRE_ACENTO = "var(--tema-texto-sobre-acento, #FFFFFF)"
+_VAR_SUPERFICIE = "var(--tema-superficie, #F8FAFC)"
+_VAR_SUPERFICIE_ALTERNA = "var(--tema-superficie-alterna, #EEF2F6)"
+_VAR_TEXTO_PRINCIPAL = "var(--tema-texto-principal, #0F172A)"
+_VAR_TEXTO_SECUNDARIO = "var(--tema-texto-secundario, #475569)"
+_VAR_BORDE = "var(--tema-borde, #7C8AA0)"
+_VAR_BORDE_FUERTE = "var(--tema-borde-fuerte, #56657A)"
+_VAR_ACENTO = "var(--tema-acento, #1D4E89)"
+_VAR_TEXTO_SOBRE_ACENTO = "var(--tema-texto-sobre-acento, #F8FAFC)"
 _VAR_ERROR_TEXTO = "var(--tema-estado-error-texto, #7F1D1D)"
 _VAR_ERROR_FONDO = "var(--tema-estado-error-fondo, #FEF2F2)"
 _VAR_ERROR_BORDE = "var(--tema-estado-error-borde, #B91C1C)"
@@ -54,15 +50,15 @@ _VAR_ALERTA_BORDE = "var(--tema-alerta-ambar-borde, #B45309)"
 
 ESTILOS_IMPORTAR = """
 .rt-BaseDialogOverlay.rt-DialogOverlay::before {
-  background-color: var(--tema-overlay, rgba(17, 24, 39, 0.45));
+  background-color: var(--tema-overlay, rgba(15, 23, 42, 0.45));
 }
 .importar-boton:focus-visible,
 .importar-cerrar:focus-visible {
-  outline: 2px solid var(--tema-anillo-foco, #1D4ED8);
+  outline: 2px solid var(--tema-anillo-foco, #1D4E89);
   outline-offset: 2px;
 }
 .importar-zona:focus-within {
-  outline: 2px solid var(--tema-anillo-foco, #1D4ED8);
+  outline: 2px solid var(--tema-anillo-foco, #1D4E89);
   outline-offset: 2px;
 }
 .importar-zona .rx-Upload,
@@ -96,17 +92,17 @@ def _boton(
         on_click=on_click,
         custom_attrs={"aria-label": etiqueta},
         style={
-            "min_height": "2.75rem",
+            "min_height": "var(--tema-altura-control-escritorio, 36px)",
             "min_width": "2.75rem",
-            "padding": "0.5rem 1rem",
+            "padding": "var(--tema-espaciado-8, 8px) var(--tema-espaciado-16, 16px)",
             "border": f"1px solid {borde}",
-            "border_radius": "8px",
+            "border_radius": "var(--tema-radio-control, 6px)",
             "box_sizing": "border-box",
             "background_color": fondo,
             "color": color,
             "font_family": "inherit",
-            "font_size": "0.875rem",
-            "font_weight": "600",
+            "font_size": "var(--tema-texto-nivel-3, 14px)",
+            "font_weight": "var(--tema-peso-medio, 500)",
             "cursor": "pointer",
         },
     )
@@ -118,7 +114,7 @@ def _nombre_archivo_seleccionado(nombre: Any) -> rx.Component:
         style={
             "margin": "0",
             "color": _VAR_TEXTO_PRINCIPAL,
-            "font_size": "0.875rem",
+            "font_size": "var(--tema-texto-nivel-3, 14px)",
             "min_width": "0",
             "overflow_wrap": "anywhere",
         },
@@ -131,7 +127,7 @@ def _elemento_lista(texto: Any) -> rx.Component:
         style={
             "margin": "0",
             "color": _VAR_TEXTO_PRINCIPAL,
-            "font_size": "0.8125rem",
+            "font_size": "var(--tema-texto-nivel-4, 12px)",
             "line_height": "1.35",
             "min_width": "0",
             "overflow_wrap": "anywhere",
@@ -148,8 +144,8 @@ def _lista_detalle(titulo: str, textos: Any) -> rx.Component:
                 style={
                     "margin": "0",
                     "color": _VAR_TEXTO_PRINCIPAL,
-                    "font_size": "0.8125rem",
-                    "font_weight": "700",
+                    "font_size": "var(--tema-texto-nivel-4, 12px)",
+                    "font_weight": "var(--tema-peso-medio, 500)",
                     "min_width": "0",
                 },
             ),
@@ -157,22 +153,22 @@ def _lista_detalle(titulo: str, textos: Any) -> rx.Component:
                 rx.foreach(textos, _elemento_lista),
                 style={
                     "margin": "0",
-                    "padding_left": "1.1rem",
+                    "padding_left": "var(--tema-espaciado-16, 16px)",
                     "display": "flex",
                     "flex_direction": "column",
-                    "gap": "0.15rem",
+                    "gap": "var(--tema-espaciado-8, 8px)",
                     "min_width": "0",
                 },
             ),
             style={
                 "display": "flex",
                 "flex_direction": "column",
-                "gap": "0.2rem",
+                "gap": "var(--tema-espaciado-8, 8px)",
                 "min_width": "0",
-                "padding": "0.5rem 0.65rem",
+                "padding": "var(--tema-espaciado-8, 8px) var(--tema-espaciado-12, 12px)",
                 "background_color": _VAR_ALERTA_FONDO,
                 "border": f"1px solid {_VAR_ALERTA_BORDE}",
-                "border_radius": "8px",
+                "border_radius": "var(--tema-radio-control, 6px)",
             },
         ),
         rx.fragment(),
@@ -186,8 +182,8 @@ def _contador(etiqueta: str, valor: Any) -> rx.Component:
             style={
                 "margin": "0",
                 "color": _VAR_TEXTO_SECUNDARIO,
-                "font_size": "0.75rem",
-                "font_weight": "600",
+                "font_size": "var(--tema-texto-nivel-4, 12px)",
+                "font_weight": "var(--tema-peso-medio, 500)",
                 "min_width": "0",
             },
         ),
@@ -196,20 +192,20 @@ def _contador(etiqueta: str, valor: Any) -> rx.Component:
             style={
                 "margin": "0",
                 "color": _VAR_TEXTO_PRINCIPAL,
-                "font_size": "1.0625rem",
-                "font_weight": "700",
+                "font_size": "var(--tema-texto-nivel-1, 22px)",
+                "font_weight": "var(--tema-peso-semi, 600)",
                 "min_width": "0",
             },
         ),
         style={
             "display": "flex",
             "flex_direction": "column",
-            "gap": "0.1rem",
+            "gap": "var(--tema-espaciado-8, 8px)",
             "min_width": "0",
-            "padding": "0.5rem 0.65rem",
+            "padding": "var(--tema-espaciado-8, 8px) var(--tema-espaciado-12, 12px)",
             "background_color": _VAR_SUPERFICIE_ALTERNA,
             "border": f"1px solid {_VAR_BORDE}",
-            "border_radius": "8px",
+            "border_radius": "var(--tema-radio-control, 6px)",
         },
     )
 
@@ -224,8 +220,8 @@ def _paso_seleccion() -> rx.Component:
                     style={
                         "display": "block",
                         "color": _VAR_TEXTO_PRINCIPAL,
-                        "font_size": "0.9375rem",
-                        "font_weight": "600",
+                        "font_size": "var(--tema-texto-nivel-3, 14px)",
+                        "font_weight": "var(--tema-peso-medio, 500)",
                         "min_width": "0",
                         "overflow_wrap": "anywhere",
                     },
@@ -234,9 +230,9 @@ def _paso_seleccion() -> rx.Component:
                     TEXTO_SELECCION_AYUDA,
                     style={
                         "display": "block",
-                        "margin_top": "0.25rem",
+                        "margin_top": "var(--tema-espaciado-8, 8px)",
                         "color": _VAR_TEXTO_SECUNDARIO,
-                        "font_size": "0.8125rem",
+                        "font_size": "var(--tema-texto-nivel-4, 12px)",
                         "line_height": "1.35",
                         "min_width": "0",
                         "overflow_wrap": "anywhere",
@@ -245,7 +241,7 @@ def _paso_seleccion() -> rx.Component:
                 style={
                     "display": "flex",
                     "flex_direction": "column",
-                    "gap": "0.1rem",
+                    "gap": "var(--tema-espaciado-8, 8px)",
                     "min_width": "0",
                 },
             ),
@@ -254,14 +250,14 @@ def _paso_seleccion() -> rx.Component:
             max_files=1,
             class_name="importar-zona",
             border=f"1px dashed {_VAR_BORDE_FUERTE}",
-            padding="0.9rem",
+            padding="var(--tema-espaciado-16, 16px)",
             text_align="center",
             custom_attrs={"aria-label": "Seleccionar archivo .xlsx para importar"},
             style={
                 "width": "100%",
                 "min_width": "0",
                 "box_sizing": "border-box",
-                "border_radius": "8px",
+                "border_radius": "var(--tema-radio-control, 6px)",
                 "background_color": _VAR_SUPERFICIE,
                 "color": _VAR_TEXTO_PRINCIPAL,
                 "cursor": "pointer",
@@ -276,7 +272,7 @@ def _paso_seleccion() -> rx.Component:
                     style={
                         "margin": "0",
                         "color": _VAR_TEXTO_SECUNDARIO,
-                        "font_size": "0.8125rem",
+                        "font_size": "var(--tema-texto-nivel-4, 12px)",
                         "min_width": "0",
                     },
                 ),
@@ -286,8 +282,8 @@ def _paso_seleccion() -> rx.Component:
                         style={
                             "margin": "0",
                             "color": _VAR_TEXTO_PRINCIPAL,
-                            "font_size": "0.8125rem",
-                            "font_weight": "600",
+                            "font_size": "var(--tema-texto-nivel-4, 12px)",
+                            "font_weight": "var(--tema-peso-medio, 500)",
                             "min_width": "0",
                         },
                     ),
@@ -295,14 +291,14 @@ def _paso_seleccion() -> rx.Component:
                         rx.foreach(archivos, _nombre_archivo_seleccionado),
                         style={
                             "margin": "0",
-                            "padding_left": "1.1rem",
+                            "padding_left": "var(--tema-espaciado-16, 16px)",
                             "min_width": "0",
                         },
                     ),
                     style={
                         "display": "flex",
                         "flex_direction": "column",
-                        "gap": "0.1rem",
+                        "gap": "var(--tema-espaciado-8, 8px)",
                         "min_width": "0",
                     },
                 ),
@@ -310,7 +306,7 @@ def _paso_seleccion() -> rx.Component:
             style={
                 "display": "flex",
                 "flex_direction": "column",
-                "gap": "0.25rem",
+                "gap": "var(--tema-espaciado-8, 8px)",
                 "min_width": "0",
             },
         ),
@@ -333,7 +329,7 @@ def _paso_seleccion() -> rx.Component:
                 "display": "flex",
                 "justify_content": "flex-end",
                 "align_items": "center",
-                "gap": "0.5rem",
+                "gap": "var(--tema-espaciado-8, 8px)",
                 "flex_wrap": "wrap",
                 "width": "100%",
                 "min_width": "0",
@@ -342,7 +338,7 @@ def _paso_seleccion() -> rx.Component:
         style={
             "display": "flex",
             "flex_direction": "column",
-            "gap": "0.75rem",
+            "gap": "var(--tema-espaciado-12, 12px)",
             "min_width": "0",
             "width": "100%",
         },
@@ -356,8 +352,8 @@ def _paso_resumen() -> rx.Component:
             style={
                 "margin": "0",
                 "color": _VAR_TEXTO_PRINCIPAL,
-                "font_size": "0.875rem",
-                "font_weight": "600",
+                "font_size": "var(--tema-texto-nivel-3, 14px)",
+                "font_weight": "var(--tema-peso-medio, 500)",
                 "min_width": "0",
                 "overflow_wrap": "anywhere",
             },
@@ -370,7 +366,7 @@ def _paso_resumen() -> rx.Component:
             style={
                 "display": "grid",
                 "grid_template_columns": "repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr))",
-                "gap": "0.5rem",
+                "gap": "var(--tema-espaciado-8, 8px)",
                 "margin": "0",
                 "min_width": "0",
             },
@@ -385,12 +381,12 @@ def _paso_resumen() -> rx.Component:
             role="status",
             style={
                 "margin": "0",
-                "padding": "0.55rem 0.65rem",
+                "padding": "var(--tema-espaciado-8, 8px) var(--tema-espaciado-12, 12px)",
                 "color": _VAR_TEXTO_PRINCIPAL,
                 "background_color": _VAR_SUPERFICIE_ALTERNA,
                 "border": f"1px solid {_VAR_BORDE}",
-                "border_radius": "8px",
-                "font_size": "0.8125rem",
+                "border_radius": "var(--tema-radio-control, 6px)",
+                "font_size": "var(--tema-texto-nivel-4, 12px)",
                 "line_height": "1.35",
                 "min_width": "0",
                 "overflow_wrap": "anywhere",
@@ -413,7 +409,7 @@ def _paso_resumen() -> rx.Component:
                 "display": "flex",
                 "justify_content": "flex-end",
                 "align_items": "center",
-                "gap": "0.5rem",
+                "gap": "var(--tema-espaciado-8, 8px)",
                 "flex_wrap": "wrap",
                 "width": "100%",
                 "min_width": "0",
@@ -422,7 +418,7 @@ def _paso_resumen() -> rx.Component:
         style={
             "display": "flex",
             "flex_direction": "column",
-            "gap": "0.75rem",
+            "gap": "var(--tema-espaciado-12, 12px)",
             "min_width": "0",
             "width": "100%",
         },
@@ -436,13 +432,13 @@ def _paso_error() -> rx.Component:
             role="alert",
             style={
                 "margin": "0",
-                "padding": "0.6rem 0.7rem",
+                "padding": "var(--tema-espaciado-8, 8px) var(--tema-espaciado-12, 12px)",
                 "color": _VAR_ERROR_TEXTO,
                 "background_color": _VAR_ERROR_FONDO,
                 "border": f"1px solid {_VAR_ERROR_BORDE}",
-                "border_radius": "8px",
-                "font_size": "0.875rem",
-                "font_weight": "600",
+                "border_radius": "var(--tema-radio-control, 6px)",
+                "font_size": "var(--tema-texto-nivel-3, 14px)",
+                "font_weight": "var(--tema-peso-medio, 500)",
                 "line_height": "1.35",
                 "min_width": "0",
                 "overflow_wrap": "anywhere",
@@ -465,7 +461,7 @@ def _paso_error() -> rx.Component:
                 "display": "flex",
                 "justify_content": "flex-end",
                 "align_items": "center",
-                "gap": "0.5rem",
+                "gap": "var(--tema-espaciado-8, 8px)",
                 "flex_wrap": "wrap",
                 "width": "100%",
                 "min_width": "0",
@@ -474,7 +470,7 @@ def _paso_error() -> rx.Component:
         style={
             "display": "flex",
             "flex_direction": "column",
-            "gap": "0.75rem",
+            "gap": "var(--tema-espaciado-12, 12px)",
             "min_width": "0",
             "width": "100%",
         },
@@ -492,8 +488,9 @@ def importar() -> rx.Component:
                     style={
                         "margin": "0",
                         "color": _VAR_TEXTO_PRINCIPAL,
-                        "font_size": "1.0625rem",
-                        "font_weight": "700",
+                        "font_size": "var(--tema-texto-nivel-1, 22px)",
+                        "font_weight": "var(--tema-peso-semi, 600)",
+                        "letter_spacing": "-0.02em",
                         "line_height": "1.3",
                         "min_width": "0",
                         "overflow_wrap": "anywhere",
@@ -506,17 +503,17 @@ def importar() -> rx.Component:
                         class_name="importar-cerrar",
                         custom_attrs={"aria-label": "Cerrar importación"},
                         style={
-                            "min_height": "2.75rem",
+                            "min_height": "var(--tema-altura-control-escritorio, 36px)",
                             "min_width": "2.75rem",
                             "flex_shrink": 0,
-                            "padding": "0.5rem 0.9rem",
+                            "padding": "var(--tema-espaciado-8, 8px) var(--tema-espaciado-16, 16px)",
                             "border": f"1px solid {_VAR_BORDE_FUERTE}",
-                            "border_radius": "8px",
+                            "border_radius": "var(--tema-radio-control, 6px)",
                             "background_color": _VAR_SUPERFICIE,
                             "color": _VAR_TEXTO_PRINCIPAL,
                             "font_family": "inherit",
-                            "font_size": "0.875rem",
-                            "font_weight": "600",
+                            "font_size": "var(--tema-texto-nivel-3, 14px)",
+                            "font_weight": "var(--tema-peso-medio, 500)",
                             "cursor": "pointer",
                         },
                     )
@@ -525,20 +522,9 @@ def importar() -> rx.Component:
                     "display": "flex",
                     "align_items": "flex-start",
                     "justify_content": "space-between",
-                    "gap": "0.75rem",
+                    "gap": "var(--tema-espaciado-12, 12px)",
                     "width": "100%",
                     "min_width": "0",
-                },
-            ),
-            rx.dialog.description(
-                TEXTO_DESCRIPCION,
-                style={
-                    "margin": "0",
-                    "color": _VAR_TEXTO_SECUNDARIO,
-                    "font_size": "0.875rem",
-                    "line_height": "1.35",
-                    "min_width": "0",
-                    "overflow_wrap": "anywhere",
                 },
             ),
             _elegir(
@@ -564,12 +550,12 @@ def importar() -> rx.Component:
                 "overflow_x": "hidden",
                 "overflow_wrap": "anywhere",
                 "box_sizing": "border-box",
-                "padding": "1rem",
+                "padding": "var(--tema-espaciado-16, 16px)",
                 "display": "flex",
                 "flex_direction": "column",
-                "gap": "0.75rem",
+                "gap": "var(--tema-espaciado-12, 12px)",
                 "border": f"1px solid {_VAR_BORDE}",
-                "border_radius": "10px",
+                "border_radius": "var(--tema-radio-control, 6px)",
                 "background_color": _VAR_SUPERFICIE,
                 "color": _VAR_TEXTO_PRINCIPAL,
             },

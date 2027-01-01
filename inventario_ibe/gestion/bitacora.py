@@ -9,18 +9,36 @@ directamente.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from datetime import datetime
 
 from inventario_ibe.consulta.formato import SIN_DATO, numero_a_texto
+from inventario_ibe.gestion.catalogos import DefinicionCatalogo
 
-#: Tipos de acción admitidos (lista cerrada, RF-5).
+#: Tipos de acción admitidos (lista cerrada, RF-5; spec 007: RF-12; spec 008: RF-12).
 TIPOS_ACCION: tuple[str, ...] = (
     "creación",
     "edición",
+    "edición de catálogo",
     "descuento",
     "eliminación",
     "importación",
+    "limpieza de historial",
 )
+
+#: Literales únicos de la entrada de bitácora de la limpieza del historial (RF-12).
+TIPO_ACCION_LIMPIEZA = "limpieza de historial"
+TIPO_REGISTRO_LIMPIEZA = "historial"
+NOMBRE_REGISTRO_LIMPIEZA = "Todas las entradas"
+
+#: Estados de la evaluación de una limpieza del historial (RF-12, RF-15, RF-16).
+LIMPIEZA_PROCEDER = "proceder"
+LIMPIEZA_VACIO = "vacío"
+LIMPIEZA_CAMBIO = "cambio"
+
+#: Mensajes literales de los desenlaces de la limpieza (RF-15, RF-16).
+MENSAJE_HISTORIAL_VACIO = "El historial ya está vacío."
+MENSAJE_HISTORIAL_CAMBIO = "El historial cambió. Vuelve a intentarlo."
 
 #: Formato legible en español de la fecha y hora del movimiento.
 FORMATO_FECHA = "%d/%m/%Y %H:%M:%S"
@@ -188,6 +206,157 @@ def impacto_eliminacion(instantanea_registro: Mapping[str, object]) -> str:
     if not lineas:
         return f"{encabezado}."
     return encabezado + ":\n" + "\n".join(f"- {linea}" for linea in lineas)
+
+
+def impacto_catalogo(
+    definicion: DefinicionCatalogo,
+    valor_anterior: object,
+    valor_nuevo: object,
+    total: int,
+) -> str:
+    """Impacto legible de un renombrado de catálogo (RF-12).
+
+    Compone `Valor anterior: «X» · Valor nuevo: «Y» · N <entidad> actualizados`,
+    con la entidad en singular o plural según el número de registros.
+    """
+    anterior = _valor_legible(valor_anterior)
+    nuevo = _valor_legible(valor_nuevo)
+    numero = int(total)
+    if numero == 1:
+        entidad = definicion.entidad_singular
+        participio = "actualizado"
+    else:
+        entidad = definicion.entidad_plural
+        participio = "actualizados"
+    return (
+        f"Valor anterior: «{anterior}» · "
+        f"Valor nuevo: «{nuevo}» · "
+        f"{numero} {entidad} {participio}"
+    )
+
+
+def datos_entrada_catalogo(
+    definicion: DefinicionCatalogo,
+    valor_anterior: object,
+    valor_nuevo: object,
+    total: int,
+) -> dict[str, str]:
+    """Campos de la entrada de bitácora de un renombrado de catálogo (RF-12).
+
+    Devuelve `tipo_accion`, `tipo_registro`, `nombre_registro` e `impacto` con
+    los literales en español que exige la spec; no incluye fecha ni responsable,
+    que se pasan por separado al registrar la entrada.
+    """
+    return {
+        "tipo_accion": "edición de catálogo",
+        "tipo_registro": "catálogo",
+        "nombre_registro": (
+            f"{definicion.etiqueta}: {_valor_legible(valor_anterior)}"
+        ),
+        "impacto": impacto_catalogo(
+            definicion, valor_anterior, valor_nuevo, total
+        ),
+    }
+
+
+@dataclass(frozen=True)
+class ResultadoLimpieza:
+    """Decisión pura sobre el vaciado del historial (RF-12, RF-15, RF-16).
+
+    `estado` es uno de `LIMPIEZA_PROCEDER`, `LIMPIEZA_VACIO` o `LIMPIEZA_CAMBIO`.
+    `total_eliminado` es el número de entradas a borrar cuando procede y `None`
+    cuando no se debe borrar nada; `mensaje` lleva el literal en español del
+    desenlace cuando no procede (y `None` al proceder).
+    """
+
+    estado: str
+    total_actual: int
+    total_eliminado: int | None
+    mensaje: str | None
+
+
+def impacto_limpieza(total: int) -> str:
+    """Impacto de la limpieza del historial, con singular y plural en español (RF-12)."""
+    numero = max(0, int(total))
+    if numero == 1:
+        return "1 entrada eliminada del historial"
+    return f"{numero} entradas eliminadas del historial"
+
+
+def datos_entrada_limpieza(total: int) -> dict[str, str]:
+    """Campos de la entrada de bitácora de la limpieza del historial (RF-12, RF-18).
+
+    Devuelve `tipo_accion`, `tipo_registro`, `nombre_registro` e `impacto` con
+    los literales en español; no incluye fecha ni responsable, que llegan por
+    separado al registrar la entrada.
+    """
+    return {
+        "tipo_accion": TIPO_ACCION_LIMPIEZA,
+        "tipo_registro": TIPO_REGISTRO_LIMPIEZA,
+        "nombre_registro": NOMBRE_REGISTRO_LIMPIEZA,
+        "impacto": impacto_limpieza(total),
+    }
+
+
+def puede_limpiar_historial(
+    historial_disponible: bool,
+    total_entradas: int,
+) -> bool:
+    """Criterio puro de habilitación del botón «Limpiar historial» (RF-9, RNF-6).
+
+    `True` solo si la bitácora se cargó correctamente y tiene al menos una
+    entrada; un error de lectura o una bitácora vacía lo deja deshabilitado.
+    """
+    try:
+        total = max(0, int(total_entradas or 0))
+    except (TypeError, ValueError):
+        total = 0
+    return bool(historial_disponible and total > 0)
+
+
+def mensaje_limpieza_historial(total: int) -> str:
+    """Mensaje del diálogo con el número exacto de entradas (RF-10, RNF-6).
+
+    Usa singular y plural en español y no repite la advertencia de
+    irreversibilidad, que el diálogo muestra una sola vez en su contenido.
+    """
+    numero = max(0, int(total))
+    if numero == 1:
+        return "Se eliminará 1 entrada del historial."
+    return f"Se eliminarán {numero} entradas del historial."
+
+
+def evaluar_limpieza_historial(
+    total_actual: int,
+    conteo_esperado: int | None,
+) -> ResultadoLimpieza:
+    """Evalúa si procede vaciar el historial y qué desenlace tiene (RF-12, RF-15, RF-16).
+
+    Función pura: no lee reloj ni base de datos. Si no hay entradas el historial
+    ya está vacío; si el conteo esperado no coincide con el actual, el historial
+    cambió y no se debe borrar nada; en otro caso procede con el total actual.
+    """
+    total = max(0, int(total_actual))
+    if total == 0:
+        return ResultadoLimpieza(
+            estado=LIMPIEZA_VACIO,
+            total_actual=0,
+            total_eliminado=None,
+            mensaje=MENSAJE_HISTORIAL_VACIO,
+        )
+    if conteo_esperado is not None and total != int(conteo_esperado):
+        return ResultadoLimpieza(
+            estado=LIMPIEZA_CAMBIO,
+            total_actual=total,
+            total_eliminado=None,
+            mensaje=MENSAJE_HISTORIAL_CAMBIO,
+        )
+    return ResultadoLimpieza(
+        estado=LIMPIEZA_PROCEDER,
+        total_actual=total,
+        total_eliminado=total,
+        mensaje=None,
+    )
 
 
 def _valor_resumen(resumen: object, claves: tuple[str, ...]) -> object:

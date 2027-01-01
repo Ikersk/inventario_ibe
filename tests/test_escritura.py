@@ -16,6 +16,11 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from inventario_ibe import escritura
 from inventario_ibe.db import crear_motor, engine, fabrica_sesiones, init_db
+from inventario_ibe.gestion.bitacora import (
+    LIMPIEZA_CAMBIO,
+    LIMPIEZA_PROCEDER,
+    LIMPIEZA_VACIO,
+)
 from inventario_ibe.gestion.importacion import leer_lote
 from inventario_ibe.models import (
     HistorialCambio,
@@ -279,8 +284,15 @@ def test_bitacora_es_de_solo_anexar_en_la_api_de_escritura() -> None:
     assert nombres == ["registrar_bitacora"]
 
     fuente = Path(inspect.getfile(escritura)).read_text(encoding="utf-8")
+    # Spec 008 (RF-13): el vaciado total confirmado es la única excepción al
+    # solo anexar y vive únicamente en `limpiar_historial`, con un único
+    # `DELETE` sin filtros (nunca borrado individual o parcial).
+    assert fuente.count("delete(HistorialCambio)") == 1
+    fuente_limpieza = inspect.getsource(escritura.limpiar_historial)
+    assert fuente_limpieza.count("delete(HistorialCambio)") == 1
+    assert "delete(HistorialCambio).where" not in fuente
+    assert "delete(HistorialCambio).filter" not in fuente
     for prohibido in (
-        "delete(HistorialCambio)",
         "update(HistorialCambio)",
         "DELETE FROM historial_cambio",
         "UPDATE historial_cambio",
@@ -644,6 +656,29 @@ def test_descontar_reactivo_actualiza_cantidad_y_bitacora(bd) -> None:
         assert "Cantidad resultante: 0 ml" in entradas[2].impacto
 
 
+def test_descontar_consumo_no_modifica_nro_envases_rf31(bd) -> None:
+    bd_fabrica, ruta = bd
+    motor = crear_motor(ruta)
+    try:
+        creado = escritura.crear_reactivo(
+            _datos_reactivo(cantidad="10", nro_envases="20", stock_minimo="5"),
+            "Ana",
+            FECHA,
+            motor=motor,
+        )
+        escritura.descontar_reactivo(
+            creado.id, "2", "Ana", OTRA_FECHA, motor=motor
+        )
+    finally:
+        motor.dispose()
+
+    with bd_fabrica() as sesion:
+        reactivo = sesion.get(Reactivo, creado.id)
+        assert reactivo.cantidad == 8.0
+        assert reactivo.nro_envases == 20
+        assert reactivo.stock_minimo == 5.0
+
+
 def test_descontar_reactivo_rechaza_exceso_sin_escribir(bd) -> None:
     bd_fabrica, ruta = bd
     motor = crear_motor(ruta)
@@ -966,3 +1001,997 @@ def test_fallo_inyectado_en_importacion_revierte_todos_los_registros(
         assert _contar(sesion, Reactivo) == 0
         assert _contar(sesion, MaterialBibliografico) == 0
         assert _contar(sesion, HistorialCambio) == 0
+
+
+# --- Spec 007: renombrado de catálogos (RF-3, RF-4, RF-9 a RF-14, RF-22) ----
+
+
+def _sembrar_reactivo(bd_fabrica, **cambios: object) -> int:
+    """Inserta un reactivo mínimo sin pasar por la escritura ni generar bitácora."""
+    datos: dict[str, object] = {
+        "zona": "Estantes",
+        "nombre": "Reactivo de prueba",
+    }
+    datos.update(cambios)
+    with bd_fabrica() as sesion:
+        with sesion.begin():
+            registro = Reactivo(**datos)
+            sesion.add(registro)
+            sesion.flush()
+            return registro.id
+
+
+def _sembrar_biblioteca(bd_fabrica, **cambios: object) -> int:
+    """Inserta un material bibliográfico mínimo sin generar bitácora."""
+    datos: dict[str, object] = {
+        "titulo": "Material de prueba",
+        "estado_prestamo": "disponible",
+    }
+    datos.update(cambios)
+    with bd_fabrica() as sesion:
+        with sesion.begin():
+            registro = MaterialBibliografico(**datos)
+            sesion.add(registro)
+            sesion.flush()
+            return registro.id
+
+
+def _sembrar_bitacora(bd_fabrica, responsable: str, **cambios: object) -> None:
+    """Añade una entrada histórica de bitácora sin tocar el inventario."""
+    datos: dict[str, object] = {
+        "fecha_hora": FECHA,
+        "responsable": responsable,
+        "tipo_accion": "creación",
+        "tipo_registro": "reactivo",
+        "nombre_registro": "Histórico",
+        "impacto": "Creación el 02/01/2026 03:04:05.",
+    }
+    datos.update(cambios)
+    with bd_fabrica() as sesion:
+        with sesion.begin():
+            sesion.add(HistorialCambio(**datos))
+
+
+def test_renombrar_valor_catalogo_actualiza_solo_el_campo_y_bitacora_rf_12(bd) -> None:
+    bd_fabrica, ruta = bd
+    id_nevera_1 = _sembrar_reactivo(
+        bd_fabrica,
+        zona="Nevera",
+        ubicacion="Nevera",
+        categoria="Ácidos",
+        nombre="A",
+        cantidad=2.5,
+        unidad="ml",
+        concentracion_valor=1.0,
+        concentracion_unidad="M",
+        recipiente="Frasco",
+        nfpa_especifico="OX",
+        nro_envases=3,
+        stock_minimo=0.5,
+    )
+    id_nevera_2 = _sembrar_reactivo(bd_fabrica, zona="Nevera", nombre="B")
+    id_nevera_grafia = _sembrar_reactivo(bd_fabrica, zona="nevera", nombre="C")
+    id_estantes = _sembrar_reactivo(bd_fabrica, zona="Estantes", nombre="D")
+
+    motor = crear_motor(ruta)
+    try:
+        resultado = escritura.renombrar_valor_catalogo(
+            "zona",
+            "Nevera",
+            "  Frío   intenso ",
+            "Ana Pérez",
+            OTRA_FECHA,
+            motor=motor,
+        )
+    finally:
+        motor.dispose()
+
+    assert resultado["estado"] == "actualizar"
+    assert resultado["clave_catalogo"] == "zona"
+    assert resultado["valor_anterior"] == "Nevera"
+    assert resultado["valor_nuevo"] == "Frío intenso"
+    assert resultado["registros"] == 3
+
+    with bd_fabrica() as sesion:
+        reactivos = {
+            reactivo.id: reactivo
+            for reactivo in sesion.scalars(select(Reactivo)).all()
+        }
+        for id_afectado in (id_nevera_1, id_nevera_2, id_nevera_grafia):
+            assert reactivos[id_afectado].zona == "Frío intenso"
+        assert reactivos[id_estantes].zona == "Estantes"
+
+        # Solo cambia el campo del catálogo: el resto de datos queda intacto.
+        intacto = reactivos[id_nevera_1]
+        assert intacto.ubicacion == "Nevera"
+        assert intacto.categoria == "Ácidos"
+        assert intacto.cantidad == 2.5
+        assert intacto.unidad == "ml"
+        assert intacto.concentracion_valor == 1.0
+        assert intacto.concentracion_unidad == "M"
+        assert intacto.recipiente == "Frasco"
+        assert intacto.nfpa_especifico == "OX"
+        assert intacto.nro_envases == 3
+        assert intacto.stock_minimo == 0.5
+
+        entradas = sesion.scalars(
+            select(HistorialCambio).order_by(HistorialCambio.id)
+        ).all()
+        assert len(entradas) == 1
+        entrada = entradas[0]
+        assert entrada.fecha_hora == OTRA_FECHA
+        assert entrada.responsable == "Ana Pérez"
+        assert entrada.tipo_accion == "edición de catálogo"
+        assert entrada.tipo_registro == "catálogo"
+        assert entrada.nombre_registro == "Zona: Nevera"
+        assert entrada.impacto == (
+            "Valor anterior: «Nevera» · Valor nuevo: «Frío intenso» · "
+            "3 reactivos actualizados"
+        )
+
+
+def test_renombrar_categoria_biblioteca_actualiza_entidad_y_bitacora(bd) -> None:
+    bd_fabrica, ruta = bd
+    _sembrar_biblioteca(bd_fabrica, categoria="Biología celular", titulo="Libro A")
+    _sembrar_biblioteca(bd_fabrica, categoria="Biología celular", titulo="Libro B")
+    _sembrar_biblioteca(bd_fabrica, categoria="Física", titulo="Libro C")
+
+    motor = crear_motor(ruta)
+    try:
+        resultado = escritura.renombrar_valor_catalogo(
+            "categoria_biblioteca",
+            "Biología celular",
+            "Biología",
+            "Beto",
+            FECHA,
+            motor=motor,
+        )
+    finally:
+        motor.dispose()
+
+    assert resultado["estado"] == "actualizar"
+    assert resultado["registros"] == 2
+
+    with bd_fabrica() as sesion:
+        titulos = {
+            libro.titulo: libro.categoria
+            for libro in sesion.scalars(select(MaterialBibliografico)).all()
+        }
+        assert titulos["Libro A"] == "Biología"
+        assert titulos["Libro B"] == "Biología"
+        assert titulos["Libro C"] == "Física"
+        entrada = sesion.scalars(select(HistorialCambio)).one()
+        assert entrada.nombre_registro == "Categoría de material bibliográfico: Biología celular"
+        assert entrada.impacto == (
+            "Valor anterior: «Biología celular» · Valor nuevo: «Biología» · "
+            "2 materiales bibliográficos actualizados"
+        )
+
+
+def test_renombrar_catalogo_es_independiente_entre_los_ocho_catalogos(bd) -> None:
+    bd_fabrica, ruta = bd
+    _sembrar_reactivo(
+        bd_fabrica,
+        zona="Nevera",
+        ubicacion="Nevera",
+        categoria="Común",
+        unidad="ml",
+        concentracion_unidad="ml",
+        nombre="Reactivo",
+    )
+    _sembrar_biblioteca(bd_fabrica, categoria="Común")
+
+    motor = crear_motor(ruta)
+    try:
+        # Mismo texto en zona y ubicación: renombrar zona no toca ubicación.
+        escritura.renombrar_valor_catalogo(
+            "zona", "Nevera", "Almacén", "Ana", FECHA, motor=motor
+        )
+        # La categoría de Biblioteca no se considera duplicado de la de Reactivos.
+        escritura.renombrar_valor_catalogo(
+            "categoria_biblioteca", "Común", "Otra", "Ana", FECHA, motor=motor
+        )
+        # La unidad de cantidad no toca la unidad de concentración ni convierte.
+        escritura.renombrar_valor_catalogo(
+            "unidad_cantidad", "ml", "mL", "Ana", FECHA, motor=motor
+        )
+        # Renombrar una categoría de Reactivos al texto que usa Biblioteca es válido.
+        escritura.renombrar_valor_catalogo(
+            "categoria_reactivo", "Común", "Otra", "Ana", FECHA, motor=motor
+        )
+    finally:
+        motor.dispose()
+
+    with bd_fabrica() as sesion:
+        reactivo = sesion.scalars(select(Reactivo)).one()
+        assert reactivo.zona == "Almacén"
+        assert reactivo.ubicacion == "Nevera"
+        assert reactivo.categoria == "Otra"
+        assert reactivo.unidad == "mL"
+        assert reactivo.concentracion_unidad == "ml"
+        libro = sesion.scalars(select(MaterialBibliografico)).one()
+        assert libro.categoria == "Otra"
+        assert _contar(sesion, HistorialCambio) == 4
+
+
+def test_renombrar_catalogo_rechaza_duplicado_en_mismo_catalogo_sin_escribir(bd) -> None:
+    bd_fabrica, ruta = bd
+    id_origen = _sembrar_reactivo(bd_fabrica, zona="Nevera")
+    id_destino = _sembrar_reactivo(bd_fabrica, zona="Estantes")
+
+    motor = crear_motor(ruta)
+    try:
+        with pytest.raises(escritura.ErrorValidacion) as error:
+            escritura.renombrar_valor_catalogo(
+                "zona", "Nevera", "  ESTANTES  ", "Ana", FECHA, motor=motor
+            )
+        mensaje = str(error.value)
+        assert "ya existe" in mensaje.lower()
+        assert "catálogo" in mensaje.lower()
+    finally:
+        motor.dispose()
+
+    with bd_fabrica() as sesion:
+        zonas = {
+            reactivo.id: reactivo.zona
+            for reactivo in sesion.scalars(select(Reactivo)).all()
+        }
+        assert zonas[id_origen] == "Nevera"
+        assert zonas[id_destino] == "Estantes"
+        assert _contar(sesion, HistorialCambio) == 0
+
+
+def test_renombrar_catalogo_inexistente_rechaza_sin_escribir(bd) -> None:
+    bd_fabrica, ruta = bd
+    id_reactivo = _sembrar_reactivo(bd_fabrica, zona="Nevera")
+
+    motor = crear_motor(ruta)
+    try:
+        with pytest.raises(escritura.ErrorValidacion) as error:
+            escritura.renombrar_valor_catalogo(
+                "zona", "Conductos", "Almacén", "Ana", FECHA, motor=motor
+            )
+        assert "ya no existe" in str(error.value).lower()
+    finally:
+        motor.dispose()
+
+    with bd_fabrica() as sesion:
+        reactivo = sesion.get(Reactivo, id_reactivo)
+        assert reactivo.zona == "Nevera"
+        assert _contar(sesion, HistorialCambio) == 0
+
+
+def test_renombrar_catalogo_rechaza_valor_vacio_y_catalogo_desconocido(bd) -> None:
+    bd_fabrica, ruta = bd
+    _sembrar_reactivo(bd_fabrica, zona="Nevera")
+
+    motor = crear_motor(ruta)
+    try:
+        with pytest.raises(escritura.ErrorValidacion) as error:
+            escritura.renombrar_valor_catalogo(
+                "zona", "Nevera", "   ", "Ana", FECHA, motor=motor
+            )
+        assert "vacío" in str(error.value).lower()
+
+        with pytest.raises(escritura.ErrorValidacion) as error:
+            escritura.renombrar_valor_catalogo(
+                "catalogo_inexistente", "Nevera", "Otro", "Ana", FECHA, motor=motor
+            )
+        assert "catálogo" in str(error.value).lower()
+
+        with pytest.raises(escritura.ErrorValidacion) as error:
+            escritura.renombrar_valor_catalogo(
+                "zona", "Nevera", "Almacén", "   ", FECHA, motor=motor
+            )
+        assert "responsable" in str(error.value).lower()
+    finally:
+        motor.dispose()
+
+    with bd_fabrica() as sesion:
+        assert sesion.scalars(select(Reactivo)).one().zona == "Nevera"
+        assert _contar(sesion, HistorialCambio) == 0
+
+
+def test_renombrar_catalogo_correccion_de_grafia_reasigna_y_bitacora(bd) -> None:
+    bd_fabrica, ruta = bd
+    _sembrar_reactivo(bd_fabrica, zona="nevera", nombre="A")
+    _sembrar_reactivo(bd_fabrica, zona="nevera", nombre="B")
+    _sembrar_reactivo(bd_fabrica, zona="Nevera", nombre="C")
+
+    motor = crear_motor(ruta)
+    try:
+        resultado = escritura.renombrar_valor_catalogo(
+            "zona", "nevera", "Nevera", "Ana", FECHA, motor=motor
+        )
+    finally:
+        motor.dispose()
+
+    assert resultado["estado"] == "actualizar"
+    assert resultado["valor_anterior"] == "nevera"
+    assert resultado["valor_nuevo"] == "Nevera"
+    assert resultado["registros"] == 3
+
+    with bd_fabrica() as sesion:
+        assert {
+            reactivo.zona for reactivo in sesion.scalars(select(Reactivo)).all()
+        } == {"Nevera"}
+        entrada = sesion.scalars(select(HistorialCambio)).one()
+        assert entrada.nombre_registro == "Zona: nevera"
+        assert entrada.impacto == (
+            "Valor anterior: «nevera» · Valor nuevo: «Nevera» · "
+            "3 reactivos actualizados"
+        )
+
+
+def test_renombrar_catalogo_a_misma_grafia_representativa_es_sin_cambio(bd) -> None:
+    bd_fabrica, ruta = bd
+    _sembrar_reactivo(bd_fabrica, zona="Nevera")
+    _sembrar_reactivo(bd_fabrica, zona="nevera")
+
+    motor = crear_motor(ruta)
+    try:
+        resultado = escritura.renombrar_valor_catalogo(
+            "zona", "Nevera", "  Nevera  ", "Ana", FECHA, motor=motor
+        )
+    finally:
+        motor.dispose()
+
+    assert resultado["estado"] == "sin_cambio"
+    assert resultado["registros"] == 0
+    assert resultado["valor_anterior"] == "Nevera"
+    assert resultado["valor_nuevo"] == "Nevera"
+
+    with bd_fabrica() as sesion:
+        assert {
+            reactivo.zona for reactivo in sesion.scalars(select(Reactivo)).all()
+        } == {"Nevera", "nevera"}
+        assert _contar(sesion, HistorialCambio) == 0
+
+
+@pytest.mark.parametrize(
+    ("clave_catalogo", "campo"),
+    [
+        ("unidad_concentracion", "concentracion_unidad"),
+        ("unidad_cantidad", "unidad"),
+    ],
+)
+def test_renombrar_unidad_a_puro_con_concentracion_numerica_rechaza(
+    bd, clave_catalogo: str, campo: str
+) -> None:
+    bd_fabrica, ruta = bd
+    _sembrar_reactivo(bd_fabrica, **{campo: "M", "concentracion_valor": 0.5})
+    _sembrar_reactivo(bd_fabrica, **{campo: "M", "concentracion_valor": None})
+    _sembrar_reactivo(bd_fabrica, **{campo: "m", "concentracion_valor": 2.0})
+
+    motor = crear_motor(ruta)
+    try:
+        with pytest.raises(escritura.ErrorValidacion) as error:
+            escritura.renombrar_valor_catalogo(
+                clave_catalogo, "M", "  pUrO ", "Ana", FECHA, motor=motor
+            )
+        mensaje = str(error.value)
+        assert "Puro" in mensaje
+        assert "2" in mensaje
+        assert "concentración" in mensaje.lower()
+        assert "sin valor" in mensaje.lower()
+    finally:
+        motor.dispose()
+
+    with bd_fabrica() as sesion:
+        assert {
+            getattr(reactivo, campo)
+            for reactivo in sesion.scalars(select(Reactivo)).all()
+        } == {"M", "m"}
+        assert _contar(sesion, HistorialCambio) == 0
+
+
+def test_ciclo_inverso_de_puro_se_rechaza_en_escritura(bd) -> None:
+    bd_fabrica, ruta = bd
+    id_reactivo = _sembrar_reactivo(
+        bd_fabrica,
+        zona="Nevera",
+        concentracion_unidad="Puro",
+        concentracion_valor=None,
+    )
+
+    motor = crear_motor(ruta)
+    try:
+        # 1) Renombrar «Puro» a otro texto es válido.
+        escritura.renombrar_valor_catalogo(
+            "unidad_concentracion", "Puro", "Solución", "Ana", FECHA, motor=motor
+        )
+        with bd_fabrica() as sesion:
+            reactivo = sesion.get(Reactivo, id_reactivo)
+            assert reactivo.concentracion_unidad == "Solución"
+            assert reactivo.concentracion_valor is None
+
+        # 2) Añadir cifra numérica por edición normal.
+        escritura.editar_reactivo(
+            id_reactivo,
+            {"concentracion_valor": "2,5"},
+            "Ana",
+            OTRA_FECHA,
+            motor=motor,
+        )
+        with bd_fabrica() as sesion:
+            assert sesion.get(Reactivo, id_reactivo).concentracion_valor == 2.5
+
+        # 3) Volver a «Puro» se rechaza con la misma comprobación.
+        with pytest.raises(escritura.ErrorValidacion) as error:
+            escritura.renombrar_valor_catalogo(
+                "unidad_concentracion", "Solución", "Puro", "Ana", OTRA_FECHA, motor=motor
+            )
+        assert "1 registro" in str(error.value)
+        assert "Puro" in str(error.value)
+    finally:
+        motor.dispose()
+
+    with bd_fabrica() as sesion:
+        reactivo = sesion.get(Reactivo, id_reactivo)
+        assert reactivo.concentracion_unidad == "Solución"
+        assert reactivo.concentracion_valor == 2.5
+        # Solo las dos operaciones válidas generaron bitácora (catálogo y edición).
+        assert _contar(sesion, HistorialCambio) == 2
+
+
+def test_renombrar_unidad_no_convierte_ni_toca_envases_ni_stock(bd) -> None:
+    bd_fabrica, ruta = bd
+    id_reactivo = _sembrar_reactivo(
+        bd_fabrica,
+        zona="Nevera",
+        cantidad=1500.5,
+        unidad="ml",
+        concentracion_valor=2.75,
+        concentracion_unidad="mg/mL",
+        stock_minimo=250.25,
+        nro_envases=7,
+    )
+
+    motor = crear_motor(ruta)
+    try:
+        escritura.renombrar_valor_catalogo(
+            "unidad_cantidad", "ml", "mL", "Ana", FECHA, motor=motor
+        )
+        escritura.renombrar_valor_catalogo(
+            "unidad_concentracion", "mg/mL", "%", "Ana", OTRA_FECHA, motor=motor
+        )
+    finally:
+        motor.dispose()
+
+    with bd_fabrica() as sesion:
+        reactivo = sesion.get(Reactivo, id_reactivo)
+        assert reactivo.unidad == "mL"
+        assert reactivo.cantidad == 1500.5
+        assert reactivo.stock_minimo == 250.25
+        assert reactivo.concentracion_unidad == "%"
+        assert reactivo.concentracion_valor == 2.75
+        assert reactivo.nro_envases == 7
+
+
+def test_renombrar_catalogo_no_vacia_campos_ni_toca_otros_registros(bd) -> None:
+    bd_fabrica, ruta = bd
+    id_con_ubicacion = _sembrar_reactivo(
+        bd_fabrica, zona="Nevera", ubicacion="Nevera 2", categoria="Bases"
+    )
+    id_sin_ubicacion = _sembrar_reactivo(
+        bd_fabrica, zona="Nevera", ubicacion=None, categoria=None
+    )
+
+    motor = crear_motor(ruta)
+    try:
+        escritura.renombrar_valor_catalogo(
+            "zona", "Nevera", "Frío", "Ana", FECHA, motor=motor
+        )
+    finally:
+        motor.dispose()
+
+    with bd_fabrica() as sesion:
+        con_ubicacion = sesion.get(Reactivo, id_con_ubicacion)
+        sin_ubicacion = sesion.get(Reactivo, id_sin_ubicacion)
+        assert con_ubicacion.zona == "Frío"
+        assert con_ubicacion.ubicacion == "Nevera 2"
+        assert con_ubicacion.categoria == "Bases"
+        assert sin_ubicacion.zona == "Frío"
+        assert sin_ubicacion.ubicacion is None
+        assert sin_ubicacion.categoria is None
+
+
+def test_fallo_inyectado_en_renombrado_revierte_registros_y_bitacora(bd) -> None:
+    bd_fabrica, ruta = bd
+    _sembrar_reactivo(bd_fabrica, zona="Nevera", nombre="A")
+    _sembrar_reactivo(bd_fabrica, zona="nevera", nombre="B")
+
+    motor = crear_motor(ruta)
+
+    def fallar(_conexion, _cursor, sentencia, _parametros, _contexto, _muchos):
+        if sentencia.lstrip().upper().startswith("INSERT INTO HISTORIAL_CAMBIO"):
+            raise RuntimeError("fallo inyectado en renombrado")
+
+    event.listen(motor, "before_cursor_execute", fallar)
+    try:
+        with pytest.raises(RuntimeError, match="fallo inyectado en renombrado"):
+            escritura.renombrar_valor_catalogo(
+                "zona", "Nevera", "Frío", "Ana", FECHA, motor=motor
+            )
+    finally:
+        event.remove(motor, "before_cursor_execute", fallar)
+        motor.dispose()
+
+    with bd_fabrica() as sesion:
+        assert {
+            reactivo.zona for reactivo in sesion.scalars(select(Reactivo)).all()
+        } == {"Nevera", "nevera"}
+        assert _contar(sesion, HistorialCambio) == 0
+
+
+def test_tipos_de_registro_admiten_catalogo_en_bitacora(bd) -> None:
+    bd_fabrica, _ = bd
+    assert "catálogo" in escritura.TIPOS_REGISTRO
+    assert "historial" in escritura.TIPOS_REGISTRO
+    assert escritura.TIPOS_REGISTRO == (
+        "reactivo",
+        "bibliográfico",
+        "catálogo",
+        "historial",
+    )
+
+    with bd_fabrica() as sesion:
+        with sesion.begin():
+            escritura.registrar_bitacora(
+                sesion,
+                FECHA,
+                "Ana",
+                "edición de catálogo",
+                "catálogo",
+                "Zona: nevera",
+                "Valor anterior: «nevera» · Valor nuevo: «Nevera» · 1 reactivo actualizado",
+            )
+            escritura.registrar_bitacora(
+                sesion,
+                FECHA,
+                "Ana",
+                "limpieza de historial",
+                "historial",
+                "Todas las entradas",
+                "1 entrada eliminada del historial",
+            )
+
+    with bd_fabrica() as sesion:
+        entradas = sesion.scalars(
+            select(HistorialCambio).order_by(HistorialCambio.id)
+        ).all()
+        assert len(entradas) == 2
+        assert entradas[0].tipo_accion == "edición de catálogo"
+        assert entradas[0].tipo_registro == "catálogo"
+        assert entradas[1].tipo_accion == "limpieza de historial"
+        assert entradas[1].tipo_registro == "historial"
+
+
+# --- Spec 007: responsables (RF-28, RF-29, RF-30) ---------------------------
+
+
+def test_buscar_responsable_devuelve_grafia_vigente_o_none(bd) -> None:
+    _, ruta = bd
+    motor = crear_motor(ruta)
+    try:
+        escritura.agregar_responsable("Ana Pérez", FECHA, motor=motor)
+        escritura.agregar_responsable("Beto", FECHA, motor=motor)
+
+        assert escritura.buscar_responsable("  ana   PÉREZ ", motor=motor) == "Ana Pérez"
+        assert escritura.buscar_responsable("Beto", motor=motor) == "Beto"
+        assert escritura.buscar_responsable("Ana", motor=motor) is None
+        assert escritura.buscar_responsable("", motor=motor) is None
+        assert escritura.buscar_responsable("   ", motor=motor) is None
+        assert escritura.buscar_responsable(None, motor=motor) is None
+        assert escritura.buscar_responsable(123, motor=motor) is None
+        assert escritura.buscar_responsable("Pena", motor=motor) is None
+    finally:
+        motor.dispose()
+
+
+def test_renombrar_responsable_actualiza_tabla_y_no_reescribe_bitacora(bd) -> None:
+    bd_fabrica, ruta = bd
+    _sembrar_bitacora(bd_fabrica, "Ana Pérez")
+    _sembrar_bitacora(bd_fabrica, "Ana Pérez", tipo_accion="edición")
+
+    motor = crear_motor(ruta)
+    try:
+        escritura.agregar_responsable("Ana Pérez", FECHA, motor=motor)
+        resultado = escritura.renombrar_responsable(
+            "Ana Pérez", "  Ana   Gómez ", FECHA, motor=motor
+        )
+    finally:
+        motor.dispose()
+
+    assert resultado == "Ana Gómez"
+
+    with bd_fabrica() as sesion:
+        assert sesion.scalars(select(Responsable.nombre)).all() == ["Ana Gómez"]
+        entradas = sesion.scalars(
+            select(HistorialCambio).order_by(HistorialCambio.id)
+        ).all()
+        # Las entradas históricas conservan el nombre anterior y no hay entrada nueva.
+        assert len(entradas) == 2
+        assert [entrada.responsable for entrada in entradas] == [
+            "Ana Pérez",
+            "Ana Pérez",
+        ]
+
+
+def test_renombrar_responsable_misma_identidad_no_escribe_ni_bitacora(bd) -> None:
+    bd_fabrica, ruta = bd
+    motor = crear_motor(ruta)
+    try:
+        escritura.agregar_responsable("Ana Pérez", FECHA, motor=motor)
+        resultado = escritura.renombrar_responsable(
+            "ana pérez", "  ana   PÉREZ  ", OTRA_FECHA, motor=motor
+        )
+    finally:
+        motor.dispose()
+
+    assert resultado is None
+
+    with bd_fabrica() as sesion:
+        assert sesion.scalars(select(Responsable.nombre)).all() == ["Ana Pérez"]
+        assert _contar(sesion, HistorialCambio) == 0
+
+
+def test_renombrar_responsable_rechaza_duplicado_sin_fusionar(bd) -> None:
+    bd_fabrica, ruta = bd
+    motor = crear_motor(ruta)
+    try:
+        escritura.agregar_responsable("Ana Pérez", FECHA, motor=motor)
+        escritura.agregar_responsable("Beto", FECHA, motor=motor)
+        with pytest.raises(escritura.ErrorResponsableDuplicado) as error:
+            escritura.renombrar_responsable(
+                "Ana Pérez", "  BETO ", FECHA, motor=motor
+            )
+        mensaje = str(error.value)
+        assert "responsable" in mensaje.lower()
+        assert "existe" in mensaje.lower()
+    finally:
+        motor.dispose()
+
+    with bd_fabrica() as sesion:
+        assert set(sesion.scalars(select(Responsable.nombre)).all()) == {
+            "Ana Pérez",
+            "Beto",
+        }
+        assert _contar(sesion, Responsable) == 2
+        assert _contar(sesion, HistorialCambio) == 0
+
+
+@pytest.mark.parametrize(
+    ("nombre_nuevo", "fragmento"),
+    [
+        ("", "vacío"),
+        ("   ", "vacío"),
+        ("a" * 61, "60"),
+    ],
+)
+def test_renombrar_responsable_valida_nombre_sin_escribir(
+    bd, nombre_nuevo: str, fragmento: str
+) -> None:
+    bd_fabrica, ruta = bd
+    motor = crear_motor(ruta)
+    try:
+        escritura.agregar_responsable("Ana Pérez", FECHA, motor=motor)
+        with pytest.raises(ValueError) as error:
+            escritura.renombrar_responsable(
+                "Ana Pérez", nombre_nuevo, FECHA, motor=motor
+            )
+        assert "responsable" in str(error.value).lower()
+        assert fragmento in str(error.value).lower()
+    finally:
+        motor.dispose()
+
+    with bd_fabrica() as sesion:
+        assert sesion.scalars(select(Responsable.nombre)).all() == ["Ana Pérez"]
+        assert _contar(sesion, HistorialCambio) == 0
+
+
+def test_renombrar_responsable_inexistente_rechaza_sin_escribir(bd) -> None:
+    bd_fabrica, ruta = bd
+    motor = crear_motor(ruta)
+    try:
+        escritura.agregar_responsable("Ana Pérez", FECHA, motor=motor)
+        with pytest.raises(escritura.ErrorNoEncontrado) as error:
+            escritura.renombrar_responsable(
+                "Nadie", "Alguien", FECHA, motor=motor
+            )
+        assert "responsable" in str(error.value).lower()
+        assert "existe" in str(error.value).lower()
+    finally:
+        motor.dispose()
+
+    with bd_fabrica() as sesion:
+        assert sesion.scalars(select(Responsable.nombre)).all() == ["Ana Pérez"]
+
+
+def test_eliminar_responsable_elimina_fila_sin_tocar_bitacora(bd) -> None:
+    bd_fabrica, ruta = bd
+    _sembrar_bitacora(bd_fabrica, "Ana Pérez")
+    _sembrar_bitacora(bd_fabrica, "Beto")
+
+    motor = crear_motor(ruta)
+    try:
+        escritura.agregar_responsable("Ana Pérez", FECHA, motor=motor)
+        eliminado = escritura.eliminar_responsable(
+            "  ana   PÉREZ ", FECHA, motor=motor
+        )
+    finally:
+        motor.dispose()
+
+    assert eliminado == "Ana Pérez"
+
+    with bd_fabrica() as sesion:
+        assert _contar(sesion, Responsable) == 0
+        entradas = sesion.scalars(
+            select(HistorialCambio).order_by(HistorialCambio.id)
+        ).all()
+        assert [entrada.responsable for entrada in entradas] == [
+            "Ana Pérez",
+            "Beto",
+        ]
+
+
+def test_eliminar_responsable_inexistente_rechaza_sin_escribir(bd) -> None:
+    bd_fabrica, ruta = bd
+    motor = crear_motor(ruta)
+    try:
+        escritura.agregar_responsable("Ana Pérez", FECHA, motor=motor)
+        with pytest.raises(escritura.ErrorNoEncontrado) as error:
+            escritura.eliminar_responsable("Nadie", FECHA, motor=motor)
+        assert "responsable" in str(error.value).lower()
+        assert "existe" in str(error.value).lower()
+    finally:
+        motor.dispose()
+
+    with bd_fabrica() as sesion:
+        assert sesion.scalars(select(Responsable.nombre)).all() == ["Ana Pérez"]
+
+
+def test_contar_entradas_responsable_por_identidad_solo_lectura(bd) -> None:
+    bd_fabrica, ruta = bd
+    _sembrar_bitacora(bd_fabrica, "Ana Pérez")
+    _sembrar_bitacora(bd_fabrica, "Ana Pérez")
+    _sembrar_bitacora(bd_fabrica, "ana pérez")
+    _sembrar_bitacora(bd_fabrica, "Beto")
+
+    motor = crear_motor(ruta)
+    try:
+        assert (
+            escritura.contar_entradas_responsable("  ANA   PÉREZ ", motor=motor) == 3
+        )
+        assert escritura.contar_entradas_responsable("Beto", motor=motor) == 1
+        assert escritura.contar_entradas_responsable("Nadie", motor=motor) == 0
+        assert escritura.contar_entradas_responsable("", motor=motor) == 0
+        assert escritura.contar_entradas_responsable(None, motor=motor) == 0
+    finally:
+        motor.dispose()
+
+    with bd_fabrica() as sesion:
+        assert _contar(sesion, HistorialCambio) == 4
+
+
+# --- Spec 008: limpieza total del historial (RF-12, RF-13, RF-15 a RF-18, RNF-8) ---
+
+
+def test_limpiar_historial_vacia_todo_y_deja_solo_la_entrada_de_limpieza(bd) -> None:
+    bd_fabrica, ruta = bd
+    _sembrar_bitacora(bd_fabrica, "Ana Pérez")
+    _sembrar_bitacora(bd_fabrica, "Beto", tipo_accion="edición")
+    _sembrar_bitacora(
+        bd_fabrica,
+        "Ana Pérez",
+        tipo_accion="importación",
+        tipo_registro=None,
+        nombre_registro=None,
+    )
+
+    motor = crear_motor(ruta)
+    try:
+        resultado = escritura.limpiar_historial("Ana Pérez", OTRA_FECHA, motor=motor)
+    finally:
+        motor.dispose()
+
+    assert resultado == {"estado": LIMPIEZA_PROCEDER, "total": 3}
+
+    with bd_fabrica() as sesion:
+        entradas = sesion.scalars(
+            select(HistorialCambio).order_by(HistorialCambio.id)
+        ).all()
+        assert len(entradas) == 1
+        entrada = entradas[0]
+        assert entrada.fecha_hora == OTRA_FECHA
+        assert entrada.responsable == "Ana Pérez"
+        assert entrada.tipo_accion == "limpieza de historial"
+        assert entrada.tipo_registro == "historial"
+        assert entrada.nombre_registro == "Todas las entradas"
+        assert entrada.impacto == "3 entradas eliminadas del historial"
+
+
+def test_limpiar_historial_con_una_entrada_usa_el_singular(bd) -> None:
+    bd_fabrica, ruta = bd
+    _sembrar_bitacora(bd_fabrica, "Beto")
+
+    motor = crear_motor(ruta)
+    try:
+        resultado = escritura.limpiar_historial("Ana", OTRA_FECHA, motor=motor)
+    finally:
+        motor.dispose()
+
+    assert resultado == {"estado": LIMPIEZA_PROCEDER, "total": 1}
+
+    with bd_fabrica() as sesion:
+        entrada = sesion.scalars(select(HistorialCambio)).one()
+        assert entrada.impacto == "1 entrada eliminada del historial"
+        assert entrada.tipo_accion == "limpieza de historial"
+        assert entrada.responsable == "Ana"
+
+
+def test_limpiar_historial_no_toca_inventario_ni_responsables(bd) -> None:
+    bd_fabrica, ruta = bd
+    id_reactivo = _sembrar_reactivo(bd_fabrica, zona="Nevera", nombre="Reactivo")
+    id_libro = _sembrar_biblioteca(bd_fabrica, titulo="Libro")
+    with bd_fabrica() as sesion:
+        with sesion.begin():
+            sesion.add(Responsable(nombre="Ana Pérez"))
+    _sembrar_bitacora(bd_fabrica, "Ana Pérez")
+    _sembrar_bitacora(bd_fabrica, "Beto")
+
+    motor = crear_motor(ruta)
+    try:
+        resultado = escritura.limpiar_historial("Ana Pérez", FECHA, motor=motor)
+    finally:
+        motor.dispose()
+
+    assert resultado == {"estado": LIMPIEZA_PROCEDER, "total": 2}
+
+    with bd_fabrica() as sesion:
+        reactivo = sesion.get(Reactivo, id_reactivo)
+        libro = sesion.get(MaterialBibliografico, id_libro)
+        assert reactivo is not None and reactivo.nombre == "Reactivo"
+        assert libro is not None and libro.titulo == "Libro"
+        assert sesion.scalars(select(Responsable.nombre)).all() == ["Ana Pérez"]
+        assert _contar(sesion, HistorialCambio) == 1
+
+
+def test_limpiar_historial_con_conteo_esperado_coincidente_procede(bd) -> None:
+    bd_fabrica, ruta = bd
+    _sembrar_bitacora(bd_fabrica, "Ana")
+    _sembrar_bitacora(bd_fabrica, "Beto")
+
+    motor = crear_motor(ruta)
+    try:
+        resultado = escritura.limpiar_historial(
+            "Ana", OTRA_FECHA, conteo_esperado=2, motor=motor
+        )
+    finally:
+        motor.dispose()
+
+    assert resultado == {"estado": LIMPIEZA_PROCEDER, "total": 2}
+
+    with bd_fabrica() as sesion:
+        entrada = sesion.scalars(select(HistorialCambio)).one()
+        assert entrada.tipo_accion == "limpieza de historial"
+        assert entrada.impacto == "2 entradas eliminadas del historial"
+
+
+def test_limpiar_historial_con_conteo_esperado_distinto_no_borra_ni_escribe(bd) -> None:
+    bd_fabrica, ruta = bd
+    _sembrar_bitacora(bd_fabrica, "Ana")
+    _sembrar_bitacora(bd_fabrica, "Beto")
+    _sembrar_bitacora(bd_fabrica, "Carla")
+
+    motor = crear_motor(ruta)
+    try:
+        resultado = escritura.limpiar_historial(
+            "Ana", OTRA_FECHA, conteo_esperado=2, motor=motor
+        )
+    finally:
+        motor.dispose()
+
+    assert resultado == {"estado": LIMPIEZA_CAMBIO, "total": 3}
+
+    with bd_fabrica() as sesion:
+        entradas = sesion.scalars(
+            select(HistorialCambio).order_by(HistorialCambio.id)
+        ).all()
+        assert [entrada.responsable for entrada in entradas] == [
+            "Ana",
+            "Beto",
+            "Carla",
+        ]
+        assert all(entrada.tipo_accion != "limpieza de historial" for entrada in entradas)
+
+
+@pytest.mark.parametrize("conteo_esperado", [None, 0])
+def test_limpiar_historial_vacio_no_escribe_ni_genera_entrada(
+    bd, conteo_esperado: int | None
+) -> None:
+    bd_fabrica, ruta = bd
+
+    motor = crear_motor(ruta)
+    try:
+        resultado = escritura.limpiar_historial(
+            "Ana", FECHA, conteo_esperado=conteo_esperado, motor=motor
+        )
+    finally:
+        motor.dispose()
+
+    assert resultado == {"estado": LIMPIEZA_VACIO, "total": 0}
+
+    with bd_fabrica() as sesion:
+        assert _contar(sesion, HistorialCambio) == 0
+
+
+def test_fallo_inyectado_en_limpieza_revierte_todo(bd) -> None:
+    bd_fabrica, ruta = bd
+    _sembrar_bitacora(bd_fabrica, "Ana")
+    _sembrar_bitacora(bd_fabrica, "Beto")
+
+    motor = crear_motor(ruta)
+
+    def fallar(_conexion, _cursor, sentencia, _parametros, _contexto, _muchos):
+        if sentencia.lstrip().upper().startswith("INSERT INTO HISTORIAL_CAMBIO"):
+            raise RuntimeError("fallo inyectado en limpieza")
+
+    event.listen(motor, "before_cursor_execute", fallar)
+    try:
+        with pytest.raises(RuntimeError, match="fallo inyectado en limpieza"):
+            escritura.limpiar_historial("Ana", OTRA_FECHA, motor=motor)
+    finally:
+        event.remove(motor, "before_cursor_execute", fallar)
+        motor.dispose()
+
+    with bd_fabrica() as sesion:
+        entradas = sesion.scalars(
+            select(HistorialCambio).order_by(HistorialCambio.id)
+        ).all()
+        assert [entrada.responsable for entrada in entradas] == ["Ana", "Beto"]
+        assert all(entrada.tipo_accion != "limpieza de historial" for entrada in entradas)
+
+
+@pytest.mark.parametrize("responsable", ["", "   ", None, 123])
+def test_limpiar_historial_sin_responsable_no_escribe(bd, responsable) -> None:
+    bd_fabrica, ruta = bd
+    _sembrar_bitacora(bd_fabrica, "Ana")
+
+    motor = crear_motor(ruta)
+    try:
+        with pytest.raises(escritura.ErrorValidacion) as error:
+            escritura.limpiar_historial(responsable, FECHA, motor=motor)
+        assert "responsable" in str(error.value).lower()
+    finally:
+        motor.dispose()
+
+    with bd_fabrica() as sesion:
+        entradas = sesion.scalars(select(HistorialCambio)).all()
+        assert len(entradas) == 1
+        assert entradas[0].tipo_accion == "creación"
+
+
+def test_segunda_limpieza_consecutiva_borra_tambien_la_entrada_anterior(bd) -> None:
+    bd_fabrica, ruta = bd
+    _sembrar_bitacora(bd_fabrica, "Ana")
+    _sembrar_bitacora(bd_fabrica, "Beto")
+
+    motor = crear_motor(ruta)
+    try:
+        primera = escritura.limpiar_historial("Ana", FECHA, motor=motor)
+        segunda = escritura.limpiar_historial("Beto", OTRA_FECHA, motor=motor)
+    finally:
+        motor.dispose()
+
+    assert primera == {"estado": LIMPIEZA_PROCEDER, "total": 2}
+    assert segunda == {"estado": LIMPIEZA_PROCEDER, "total": 1}
+
+    with bd_fabrica() as sesion:
+        entrada = sesion.scalars(select(HistorialCambio)).one()
+        assert entrada.fecha_hora == OTRA_FECHA
+        assert entrada.responsable == "Beto"
+        assert entrada.tipo_accion == "limpieza de historial"
+        assert entrada.tipo_registro == "historial"
+        assert entrada.nombre_registro == "Todas las entradas"
+        assert entrada.impacto == "1 entrada eliminada del historial"

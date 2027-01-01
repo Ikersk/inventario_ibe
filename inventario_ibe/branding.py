@@ -15,6 +15,10 @@ from __future__ import annotations
 LOGO_UCV = "/logo_ucv.png"
 LOGO_CIENCIAS = "/logo_ciencias.webp"
 
+#: Color de acento institucional único de la aplicación (RF-2 de la spec 006).
+#: Azul sobrio de la UCV; el módulo de tema deriva de aquí sus variantes AA.
+ACENTO_INSTITUCIONAL = "#1D4E89"
+
 NOMBRE_INSTITUCION = "Universidad Central de Venezuela"
 SIGLAS_INSTITUCION = "UCV"
 NOMBRE_FACULTAD = "Facultad de Ciencias"

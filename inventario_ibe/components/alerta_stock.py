@@ -22,12 +22,12 @@ ESTILOS_ALERTA_STOCK = """
   align-items: center;
   min-height: 1.5rem;
   max-width: 100%;
-  padding: 0.15rem 0.5rem;
+  padding: var(--tema-espaciado-8, 8px) var(--tema-espaciado-8, 8px);
   border: 1px solid;
   border-radius: 999px;
   font-family: inherit;
-  font-size: 0.75rem;
-  font-weight: 700;
+  font-size: var(--tema-texto-nivel-4, 12px);
+  font-weight: var(--tema-peso-medio, 500);
   line-height: 1.2;
   min-width: 0;
   overflow-wrap: anywhere;

@@ -17,7 +17,7 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parents[1]
 ARCHIVO_ESTADO = RAIZ / "inventario_ibe" / "estado.py"
 ARCHIVO_LAYOUT = RAIZ / "inventario_ibe" / "components" / "layout.py"
-ARCHIVO_SELECTOR = RAIZ / "inventario_ibe" / "components" / "selector_responsable.py"
+ARCHIVO_PERFIL = RAIZ / "inventario_ibe" / "components" / "perfil_responsable.py"
 ARCHIVO_PAGINA = RAIZ / "inventario_ibe" / "paginas" / "consulta.py"
 
 _SCRIPT = r"""
@@ -47,10 +47,17 @@ assert s.responsables == []
 assert s.responsable_activo is None
 assert s.responsable_entrada == ""
 assert s.responsable_error is None
+assert s.popover_responsable_abierto is False
 assert s.puede_escribir is False
 assert "responsable" in s.mensaje_sin_responsable.lower()
 assert s.exigir_responsable_activo() is None
 assert "responsable" in (s.responsable_error or "").lower()
+# Al exigir responsable sin ninguno activo, el aviso abre el popover (RF-18, RF-20).
+assert s.popover_responsable_abierto is True
+s.cerrar_popover_responsable()
+assert s.popover_responsable_abierto is False
+s.abrir_popover_responsable()
+assert s.popover_responsable_abierto is True
 
 # Alta válida: normaliza espacios, persiste, queda seleccionada y se recuerda.
 s.responsable_entrada = "  Ana   Pérez  "
@@ -60,6 +67,7 @@ assert s.responsables == ["Ana Pérez"]
 assert s.responsable_recordado == "Ana Pérez"
 assert s.responsable_entrada == ""
 assert s.responsable_error is None
+assert s.popover_responsable_abierto is False
 assert s.puede_escribir is True
 assert s.mensaje_sin_responsable == ""
 assert s.exigir_responsable_activo() == "Ana Pérez"
@@ -75,12 +83,15 @@ s.agregar_responsable()
 assert s.responsable_activo == "Beto"
 assert s.responsables == ["Ana Pérez", "Beto"]
 
-# Alta inválida (vacío): mensaje en español sin modificar lista ni selección.
+# Alta inválida (vacío): mensaje en español sin modificar lista ni selección
+# y el popover permanece abierto junto al campo (RF-18).
+s.abrir_popover_responsable()
 s.responsable_entrada = "   "
 s.agregar_responsable()
 assert "vacío" in (s.responsable_error or "").lower()
 assert s.responsable_activo == "Beto"
 assert s.responsables == ["Ana Pérez", "Beto"]
+assert s.popover_responsable_abierto is True
 
 # Alta inválida (más de 60 caracteres): sin cambios.
 s.responsable_entrada = "a" * 61
@@ -120,6 +131,7 @@ assert s.responsable_activo is None
 assert s.responsable_recordado == ""
 assert s.puede_escribir is False
 assert s.responsable_error is None
+assert s.popover_responsable_abierto is False
 
 # Restauración al recargar: nombre recordado que existe en la tabla.
 r = nuevo_estado()
@@ -150,6 +162,102 @@ y.restaurar_responsable()
 assert y.responsable_activo == "Beto"
 assert y.responsable_recordado == "Beto"
 assert y.responsable_error is None
+
+# Abrir/cerrar/elegir del popover: la selección inválida lo mantiene abierto
+# y la elección válida lo cierra (RF-17, RF-18).
+s.abrir_popover_responsable()
+assert s.popover_responsable_abierto is True
+s.seleccionar_responsable("Nadie")
+assert s.responsable_error is not None
+assert s.popover_responsable_abierto is True
+s.elegir_responsable("Beto")
+assert s.responsable_activo == "Beto"
+assert s.responsable_error is None
+assert s.popover_responsable_abierto is False
+s.abrir_popover_responsable()
+assert s.popover_responsable_abierto is True
+assert s.popover_responsable_instancia == "sidebar"
+s.cerrar_popover_responsable()
+assert s.popover_responsable_abierto is False
+
+# En móvil (ancho <= 768) el popover vive en el drawer y el aviso abre el cajón.
+m = nuevo_estado()
+m.ancho_ventana = 375
+assert m.es_movil is True
+m.abrir_popover_responsable()
+assert m.popover_responsable_abierto is True
+assert m.popover_responsable_instancia == "drawer"
+m.cerrar_popover_responsable()
+m.exigir_responsable_activo()
+assert m.popover_responsable_abierto is True
+assert m.popover_responsable_instancia == "drawer"
+assert m.drawer_abierto is True
+m.ancho_ventana = 1280
+assert m.es_movil is False
+
+# Bloqueo de escrituras desde la ficha abierta: sin modal anidado ni cajón.
+from inventario_ibe.estado import MENSAJE_SELECCIONAR_RESPONSABLE
+
+for es_movil in (True, False):
+    b = nuevo_estado()
+    b.ancho_ventana = 375 if es_movil else 1280
+    b.responsable_activo = None
+    b.responsable_recordado = ""
+    b.drawer_abierto = False
+    b.popover_responsable_abierto = False
+    b.formulario_abierto = False
+
+    def abrir_ficha_detalle():
+        b.ficha_abierta = True
+        b.ficha_modo = "detalle"
+        b.ficha_id = 1
+        b.ficha_origen = "reactivos"
+        b.aviso_responsable_modal = None
+        b.responsable_error = None
+        b.drawer_abierto = False
+        b.popover_responsable_abierto = False
+
+    abrir_ficha_detalle()
+    b.abrir_formulario_editar_ficha()
+    assert not (b.ficha_abierta and b.drawer_abierto)
+    assert b.ficha_abierta is True
+    assert b.drawer_abierto is False
+    assert b.popover_responsable_abierto is False
+    assert b.aviso_responsable_modal == MENSAJE_SELECCIONAR_RESPONSABLE
+    assert b.responsable_error == MENSAJE_SELECCIONAR_RESPONSABLE
+
+    abrir_ficha_detalle()
+    b.descuento_abierto = False
+    b.abrir_descuento_ficha()
+    assert not (b.ficha_abierta and b.drawer_abierto)
+    assert b.ficha_abierta is True
+    assert b.descuento_abierto is False
+    assert b.drawer_abierto is False
+    assert b.popover_responsable_abierto is False
+    assert b.aviso_responsable_modal == MENSAJE_SELECCIONAR_RESPONSABLE
+
+    abrir_ficha_detalle()
+    b.eliminacion_abierto = False
+    b.pedir_eliminacion_ficha()
+    assert not (b.ficha_abierta and b.drawer_abierto)
+    assert b.ficha_abierta is True
+    assert b.eliminacion_abierto is False
+    assert b.drawer_abierto is False
+    assert b.popover_responsable_abierto is False
+    assert b.aviso_responsable_modal == MENSAJE_SELECCIONAR_RESPONSABLE
+
+    # Cerrar la ficha limpia el aviso; desde la vista principal se conserva
+    # el flujo normal de bloqueo con cajón/popover.
+    b.cancelar_accion()
+    assert b.ficha_abierta is False
+    assert b.aviso_responsable_modal is None
+    b.abrir_formulario_nuevo("reactivos")
+    assert b.ficha_abierta is False
+    assert b.formulario_abierto is False
+    assert b.popover_responsable_abierto is True
+    assert b.aviso_responsable_modal is None
+    assert b.drawer_abierto is es_movil
+    assert b.popover_responsable_instancia == ("drawer" if es_movil else "sidebar")
 
 print("gestion-responsable-ok")
 """
@@ -234,14 +342,14 @@ assert resultado["hay_siguiente"] is True
 assert len(h.historial_filas_vista) == 25
 assert h.pagina_historial == 1
 assert h.total_paginas_historial == 2
-assert h.resumen_historial.startswith("Mostrando 1–25 de 30")
+assert h.resumen_historial == "Mostrando 1–25 de 30"
 
 # Orden de la más reciente a la más antigua y formato legible en español.
 primera = h.historial_filas_vista[0]
 assert primera["fecha_hora"] == "01/01/2026 12:29:00"
 assert primera["responsable"] == "Beto"
 assert primera["tipo_accion"] == "importación"
-assert primera["registro"] == "Sin dato"
+assert primera["registro"] == "—"
 assert primera["impacto"] == "Impacto de prueba 29"
 segunda = h.historial_filas_vista[1]
 assert segunda["fecha_hora"] == "01/01/2026 12:28:00"
@@ -252,6 +360,7 @@ assert h.historial_filas_vista[2]["registro"] == "Material bibliográfico: Libro
 # Paginación: avanzar, retroceder y acotar páginas.
 h.h_siguiente()
 assert h.pagina_historial == 2
+assert h.resumen_historial == "Mostrando 26–30 de 30"
 resultado_pagina_2 = h.resultado_historial
 assert resultado_pagina_2["hay_anterior"] is True
 assert resultado_pagina_2["hay_siguiente"] is False
@@ -308,6 +417,7 @@ assert resultado["filas"] == []
 assert resultado["total"] == 0
 assert resultado["total_paginas"] == 1
 assert resultado["resumen"] == "0 resultados"
+assert h.resumen_historial == "0 resultados"
 assert h.historial_filas_vista == []
 print("gestion-historial-vacio-ok")
 """
@@ -388,7 +498,7 @@ s.agregar_responsable()
 assert s.responsable_activo == "Ana Pérez"
 assert s.responsable_error is None
 
-# Abrir «+ Nuevo» de reactivo.
+# Abrir «Nuevo» de reactivo.
 s.abrir_formulario_nuevo("reactivos")
 assert s.formulario_abierto is True
 assert s.formulario_modo == "crear"
@@ -488,36 +598,53 @@ with db.fabrica_sesiones()() as sesion:
     assert sesion.scalar(select(func.count()).select_from(Reactivo)) == 2
     assert sesion.scalar(select(func.count()).select_from(HistorialCambio)) == 1
 
-# Edición precargada desde la ficha: valores vigentes y luego edición con diff.
-s.ficha_abierta = True
-s.ficha_id = id_reactivo
-s.ficha_origen = "reactivos"
+# Edición precargada desde la ficha: misma raíz modal y título accesible nuevo.
+s.abrir_ficha(id_reactivo, "reactivos")
+assert s.ficha_titulo_accesible == "Reactivo existente"
 s.abrir_formulario_editar()
-assert s.formulario_abierto is True
+assert s.formulario_abierto is False
+assert s.ficha_abierta is True
+assert s.ficha_modo == "editar"
+assert s.ficha_titulo_accesible == "Editar reactivo"
 assert s.formulario_modo == "editar"
 assert s.formulario_origen == "reactivos"
 assert s.formulario_id == id_reactivo
 assert s.formulario_campos["nombre"] == "Reactivo existente"
 assert s.formulario_campos["cantidad"] == "5"
 assert s.formulario_campos["stock_minimo"] == "1"
-assert s.ficha_abierta is False
 
-# Guardar sin cambios no escribe ni bitacora y cierra sin error.
+# Cancelar la edición recupera la ficha en detalle sin cerrarla.
+s.cancelar_accion()
+assert s.formulario_abierto is False
+assert s.formulario_errores == {}
+assert s.ficha_abierta is True
+assert s.ficha_modo == "detalle"
+assert s.ficha_titulo_accesible == "Reactivo existente"
+
+# Guardar sin cambios no escribe ni bitacora y cierra la ficha completa.
+s.abrir_formulario_editar()
+assert s.ficha_modo == "editar"
+assert s.formulario_abierto is False
 s.guardar_formulario()
 assert s.formulario_abierto is False
+assert s.ficha_abierta is False
+assert s.ficha_modo == "detalle"
 assert s.formulario_errores == {}
 with db.fabrica_sesiones()() as sesion:
     assert sesion.scalar(select(func.count()).select_from(HistorialCambio)) == 1
 
 # Edición con cambios.
-s.ficha_abierta = True
-s.ficha_id = id_reactivo
-s.ficha_origen = "reactivos"
+s.abrir_ficha(id_reactivo, "reactivos")
 s.abrir_formulario_editar()
+assert s.formulario_abierto is False
+assert s.ficha_abierta is True
+assert s.ficha_modo == "editar"
 s.cambiar_campo_formulario("cantidad", "6,5")
 s.cambiar_campo_formulario("stock_minimo", "")
 s.guardar_formulario()
 assert s.formulario_abierto is False
+assert s.ficha_abierta is False
+assert s.ficha_modo == "detalle"
 assert s.formulario_errores == {}
 assert s.r_zona == "Nevera"
 with db.fabrica_sesiones()() as sesion:
@@ -568,13 +695,52 @@ with db.fabrica_sesiones()() as sesion:
 s.cerrar_formulario()
 assert s.formulario_abierto is False
 
-# La ficha de un reactivo incluye el bloque Stock mínimo con valor o «Sin dato».
-s.ficha_id = id_reactivo
-s.ficha_origen = "reactivos"
-s.ficha_abierta = True
-bloques = {b["etiqueta"]: b["valor"] for b in s.ficha_bloques}
+# La ficha se alimenta de secciones: Identificación siempre y vacías omitidas.
+s.abrir_ficha(id_reactivo, "reactivos")
+secciones = s.ficha_secciones
+assert [seccion["titulo"] for seccion in secciones] == [
+    "Identificación",
+    "Stock y ubicación",
+    "Seguridad NFPA 704",
+    "Observaciones",
+]
+bloques = {
+    etiqueta: valor
+    for seccion in secciones
+    for etiqueta, valor in seccion["bloques"]
+}
 assert bloques["Stock mínimo"] == "Sin dato"
 assert bloques["Nombre"] == "Reactivo existente"
+assert s.ficha_titulo == "Reactivo existente"
+assert s.ficha_titulo_accesible == "Reactivo existente"
+
+# Un reactivo sin observaciones omite esa sección.
+id_nuevo = next(
+    fila["id"] for fila in s.reactivos_datos if fila["nombre"] == "Reactivo nuevo"
+)
+s.abrir_ficha(id_nuevo, "reactivos")
+assert [seccion["titulo"] for seccion in s.ficha_secciones] == [
+    "Identificación",
+    "Stock y ubicación",
+    "Seguridad NFPA 704",
+]
+
+# Biblioteca: una sola sección Identificación y título accesible de material.
+s.abrir_ficha(id_libro, "biblioteca")
+assert [seccion["titulo"] for seccion in s.ficha_secciones] == ["Identificación"]
+assert len(s.ficha_secciones[0]["bloques"]) == 5
+assert s.ficha_titulo == "Libro existente"
+assert s.ficha_titulo_accesible == "Libro existente"
+s.abrir_formulario_editar_ficha()
+assert s.formulario_abierto is False
+assert s.ficha_abierta is True
+assert s.ficha_modo == "editar"
+assert s.ficha_titulo_accesible == "Editar material"
+s.cancelar_accion()
+assert s.ficha_abierta is True
+assert s.ficha_modo == "detalle"
+with db.fabrica_sesiones()() as sesion:
+    assert sesion.scalar(select(func.count()).select_from(HistorialCambio)) == 3
 
 print("gestion-formularios-ok")
 """
@@ -632,11 +798,10 @@ assert len(s.reactivos_datos) == 1
 assert len(s.biblioteca_datos) == 1
 
 # Sin responsable activo no se abre la confirmación de eliminación (RF-4).
-s.ficha_abierta = True
-s.ficha_id = id_reactivo
-s.ficha_origen = "reactivos"
+s.abrir_ficha(id_reactivo, "reactivos")
 s.pedir_eliminacion()
 assert s.eliminacion_abierto is False
+assert s.ficha_abierta is True
 assert "responsable" in (s.responsable_error or "").lower()
 with db.fabrica_sesiones()() as sesion:
     assert sesion.scalar(select(func.count()).select_from(Reactivo)) == 1
@@ -664,27 +829,32 @@ assert s.eliminacion_id == id_reactivo
 assert s.eliminacion_nombre == "Reactivo a eliminar"
 assert "Reactivo a eliminar" in s.eliminacion_mensaje
 assert "definitiva" in s.eliminacion_mensaje.lower()
-assert s.ficha_abierta is True
+assert s.ficha_abierta is False
+assert s.ficha_modo == "detalle"
 
-# Cancelar (o Escape/clic fuera, que cierran el diálogo) no cambia nada.
+# Cancelar (o Escape/clic fuera, que cierran el diálogo) no cambia nada y
+# devuelve a la tabla con la ficha ya cerrada.
 s.cancelar_eliminacion(False)
 assert s.eliminacion_abierto is False
 assert s.eliminacion_id is None
-assert s.ficha_abierta is True
+assert s.ficha_abierta is False
 assert s.total_reactivos == 1
 with db.fabrica_sesiones()() as sesion:
     assert sesion.scalar(select(func.count()).select_from(Reactivo)) == 1
     assert sesion.scalar(select(func.count()).select_from(HistorialCambio)) == 0
 
-# Confirmar elimina, cierra la ficha, conserva filtros y ajusta la página.
+# Confirmar elimina, cierra la ficha, conserva filtros vigentes y ajusta la página.
+# La zona «Nevera» quedó sin registros: el filtro obsoleto se restablece (RF-15).
+s.abrir_ficha(id_reactivo, "reactivos")
 s.pedir_eliminacion()
 assert s.eliminacion_abierto is True
+assert s.ficha_abierta is False
 s.confirmar_eliminacion()
 assert s.eliminacion_abierto is False
 assert s.eliminacion_id is None
 assert s.eliminacion_nombre is None
 assert s.ficha_abierta is False
-assert s.r_zona == "Nevera"
+assert s.r_zona is None
 assert s.r_pagina == 1
 assert s.total_reactivos == 0
 assert s.reactivos_datos == []
@@ -704,21 +874,23 @@ with db.fabrica_sesiones()() as sesion:
 # Biblioteca: pedir, cancelar y confirmar con instantánea y contador actualizado.
 s.b_categoria = "Química"
 s.b_pagina = 2
-s.ficha_abierta = True
-s.ficha_id = id_libro
-s.ficha_origen = "biblioteca"
+s.abrir_ficha(id_libro, "biblioteca")
 s.pedir_eliminacion()
 assert s.eliminacion_abierto is True
 assert s.eliminacion_id == id_libro
 assert s.eliminacion_nombre == "Libro a eliminar"
 assert "Libro a eliminar" in s.eliminacion_mensaje
+assert s.ficha_abierta is False
 s.cancelar_eliminacion()
 assert s.total_biblioteca == 1
+assert s.ficha_abierta is False
+s.abrir_ficha(id_libro, "biblioteca")
 s.pedir_eliminacion()
 s.confirmar_eliminacion()
 assert s.eliminacion_abierto is False
 assert s.ficha_abierta is False
-assert s.b_categoria == "Química"
+# La categoría «Química» quedó sin registros: filtro obsoleto restablecido (RF-15).
+assert s.b_categoria is None
 assert s.b_pagina == 1
 assert s.total_biblioteca == 0
 with db.fabrica_sesiones()() as sesion:
@@ -799,19 +971,22 @@ assert len(s.reactivos_datos) == 2
 assert len(s.biblioteca_datos) == 1
 
 # Sin responsable no se abre el descuento (RF-4).
-s.ficha_abierta = True
-s.ficha_id = id_reactivo
-s.ficha_origen = "reactivos"
+s.abrir_ficha(id_reactivo, "reactivos")
 s.abrir_descuento()
 assert s.descuento_abierto is False
+assert s.ficha_abierta is True
+assert s.ficha_modo == "detalle"
 assert "responsable" in (s.responsable_error or "").lower()
 
-# Con responsable se abre el diálogo con unidad y cantidad disponible visibles.
+# Con responsable el descuento reemplaza el contenido de la misma ficha.
 s.responsable_entrada = "Ana Pérez"
 s.agregar_responsable()
 s.r_zona = "Nevera"
 s.abrir_descuento()
-assert s.descuento_abierto is True
+assert s.descuento_abierto is False
+assert s.ficha_abierta is True
+assert s.ficha_modo == "descontar"
+assert s.ficha_titulo_accesible == "Descontar consumo"
 assert s.descuento_id == id_reactivo
 assert s.descuento_unidad == "ml"
 assert s.descuento_cantidad_disponible == 500.0
@@ -830,18 +1005,24 @@ assert "menor o igual" in (s.descuento_error or "").lower()
 s.cambiar_cantidad_descuento("0,1")
 assert s.descuento_error is None
 
-# Aplicar descuento válido: actualiza cantidad, bitácora y conserva filtros.
+# Aplicar descuento válido: actualiza cantidad, bitácora, cierra la ficha y conserva filtros.
 s.aplicar_descuento_ui()
 assert s.descuento_abierto is False
 assert s.descuento_error is None
 assert s.descuento_id is None
 assert s.r_zona == "Nevera"
-assert s.ficha_abierta is True
+assert s.ficha_abierta is False
+assert s.ficha_modo == "detalle"
 fila_actual = next(
     fila for fila in s.reactivos_datos if fila["id"] == id_reactivo
 )
 assert fila_actual["cantidad"] == 499.9
-bloques = {b["etiqueta"]: b["valor"] for b in s.ficha_bloques}
+s.abrir_ficha(id_reactivo, "reactivos")
+bloques = {
+    etiqueta: valor
+    for seccion in s.ficha_secciones
+    for etiqueta, valor in seccion["bloques"]
+}
 assert bloques["Cantidad"] == "499.9"
 
 with db.fabrica_sesiones()() as sesion:
@@ -857,33 +1038,41 @@ with db.fabrica_sesiones()() as sesion:
     assert "Cantidad descontada: 0.1 ml" in entrada.impacto
     assert "Cantidad resultante: 499.9 ml" in entrada.impacto
 
-# Exceso al aplicar: rechazo con disponible, sin escribir y sin cerrar el diálogo.
+# Exceso al aplicar: rechazo con disponible, sin escribir y sin cerrar la ficha.
 s.abrir_descuento()
+assert s.ficha_modo == "descontar"
 s.cambiar_cantidad_descuento("1000")
 s.aplicar_descuento_ui()
-assert s.descuento_abierto is True
+assert s.descuento_abierto is False
+assert s.ficha_abierta is True
+assert s.ficha_modo == "descontar"
 assert "499.9" in (s.descuento_error or "")
 assert "disponible" in (s.descuento_error or "").lower()
 with db.fabrica_sesiones()() as sesion:
     assert sesion.get(Reactivo, id_reactivo).cantidad == 499.9
     assert sesion.scalar(select(func.count()).select_from(HistorialCambio)) == 1
 
-# Cancelar (o Escape/clic fuera) no cambia nada.
+# Cancelar (o Escape/clic fuera) vuelve a la ficha en detalle sin cambios.
 s.cambiar_cantidad_descuento("1")
 s.cancelar_descuento(False)
 assert s.descuento_abierto is False
 assert s.descuento_id is None
 assert s.descuento_error is None
+assert s.ficha_abierta is True
+assert s.ficha_modo == "detalle"
+assert s.ficha_titulo_accesible == "Reactivo con stock"
 with db.fabrica_sesiones()() as sesion:
     assert sesion.get(Reactivo, id_reactivo).cantidad == 499.9
     assert sesion.scalar(select(func.count()).select_from(HistorialCambio)) == 1
 
-# Descuento exacto a 0 deja cantidad 0.
+# Descuento exacto a 0 deja cantidad 0 y cierra la ficha.
 s.abrir_descuento()
 s.cambiar_cantidad_descuento("499,9")
 s.aplicar_descuento_ui()
 assert s.descuento_abierto is False
 assert s.descuento_error is None
+assert s.ficha_abierta is False
+assert s.ficha_modo == "detalle"
 with db.fabrica_sesiones()() as sesion:
     assert sesion.get(Reactivo, id_reactivo).cantidad == 0.0
     entradas = sesion.scalars(
@@ -893,27 +1082,32 @@ with db.fabrica_sesiones()() as sesion:
     assert "Cantidad resultante: 0 ml" in entradas[-1].impacto
 
 # Reactivo sin cantidad definida: se indica en español y no permite descontar.
-s.ficha_abierta = True
-s.ficha_id = id_sin_cantidad
-s.ficha_origen = "reactivos"
+s.abrir_ficha(id_sin_cantidad, "reactivos")
 s.abrir_descuento()
+assert s.descuento_abierto is False
+assert s.ficha_abierta is True
+assert s.ficha_modo == "descontar"
 assert s.descuento_error
 assert "cantidad" in s.descuento_error.lower()
 assert "definida" in s.descuento_error.lower() or "asign" in s.descuento_error.lower()
 s.cambiar_cantidad_descuento("1")
 s.aplicar_descuento_ui()
 assert s.descuento_error
+assert s.ficha_abierta is True
+assert s.ficha_modo == "descontar"
 with db.fabrica_sesiones()() as sesion:
     assert sesion.get(Reactivo, id_sin_cantidad).cantidad is None
     assert sesion.scalar(select(func.count()).select_from(HistorialCambio)) == 2
 s.cancelar_descuento()
+assert s.ficha_abierta is True
+assert s.ficha_modo == "detalle"
 
 # Biblioteca no permite abrir descuento.
-s.ficha_abierta = True
-s.ficha_id = id_libro
-s.ficha_origen = "biblioteca"
+s.abrir_ficha(id_libro, "biblioteca")
 s.abrir_descuento()
 assert s.descuento_abierto is False
+assert s.ficha_abierta is True
+assert s.ficha_modo == "detalle"
 
 # Sin responsable activo aplicar tampoco escribe.
 s.ficha_abierta = True
@@ -1009,6 +1203,19 @@ assert estados == {
     "Sin cantidad Nevera": None,
     "Stock minimo cero Nevera": None,
     "Stock bajo Estantes": "stock_bajo",
+}
+
+# NFPA presente precalculado por fila para distinguir datos de ausencia total.
+nfpa_presente = {
+    fila["nombre"]: fila["nfpa_presente"] for fila in s.filas_reactivos_vista
+}
+assert nfpa_presente == {
+    "Agotado Nevera": False,
+    "Stock bajo Nevera": True,
+    "Sin alerta Nevera": False,
+    "Sin cantidad Nevera": False,
+    "Stock minimo cero Nevera": False,
+    "Stock bajo Estantes": False,
 }
 
 # Activar el filtro deja solo reactivos con alerta; KPI y sidebar siguen globales.
@@ -1357,16 +1564,27 @@ def test_estado_define_campos_eventos_y_guard_de_responsable() -> None:
         "responsable_entrada",
         "responsable_error",
         "responsable_recordado",
+        "popover_responsable_abierto",
+        "popover_responsable_instancia",
+        "aviso_responsable_modal",
+        "ancho_ventana",
     } <= campos
     metodos = _metodos(clase)
     assert {
         "seleccionar_responsable",
+        "elegir_responsable",
         "agregar_responsable",
         "restaurar_responsable",
         "cambiar_responsable_entrada",
+        "abrir_popover_responsable",
+        "cerrar_popover_responsable",
         "puede_escribir",
         "mensaje_sin_responsable",
         "exigir_responsable_activo",
+        "actualizar_ancho_ventana",
+        "inicializar_ancho_ventana",
+        "es_movil",
+        "_hay_dialogo_modal_abierto",
     } <= metodos
 
     fuente = ARCHIVO_ESTADO.read_text(encoding="utf-8")
@@ -1377,14 +1595,14 @@ def test_estado_define_campos_eventos_y_guard_de_responsable() -> None:
 
 def test_layout_integra_selector_responsable_en_sidebar_y_drawer() -> None:
     fuente = ARCHIVO_LAYOUT.read_text(encoding="utf-8")
-    assert "selector_responsable" in fuente
+    assert "perfil_responsable" in fuente
+    assert "selector_responsable" not in fuente
     assert "responsable-sidebar" in fuente
     assert "responsable-drawer" in fuente
-    # En móvil el selector vive en el drawer; el mensaje de bloqueo por RF-4
-    # también debe ser visible fuera del drawer (aviso global de la estructura).
-    assert "layout-aviso-responsable" in fuente
-    assert 'role="alert"' in fuente
-    assert '"padding": "0 0 4rem"' in fuente
+    # D6: el aviso global fijo se retira; el error se muestra en el popover.
+    assert "layout-aviso-responsable" not in fuente
+    assert "perfil_responsable" in fuente
+    assert '"padding": "0 0 var(--tema-espaciado-32, 32px)"' in fuente
     arbol = _ast_archivo(ARCHIVO_LAYOUT)
 
     def llamadas(fnombre: str) -> list[str]:
@@ -1399,18 +1617,22 @@ def test_layout_integra_selector_responsable_en_sidebar_y_drawer() -> None:
                 ]
         raise AssertionError(f"No se encontró {fnombre}")
 
-    assert "selector_responsable" in llamadas("barra_lateral")
-    assert "selector_responsable" in llamadas("drawer_movil")
+    assert "perfil_responsable" in llamadas("barra_lateral")
+    assert "perfil_responsable" in llamadas("drawer_movil")
 
 
 def test_pagina_consulta_pasa_responsable_al_layout() -> None:
     fuente = ARCHIVO_PAGINA.read_text(encoding="utf-8")
     for nombre in (
         "EstadoConsulta.responsables",
-        "EstadoConsulta.responsable_valor",
+        "EstadoConsulta.responsable_activo",
         "EstadoConsulta.responsable_entrada",
         "EstadoConsulta.responsable_error",
-        "EstadoConsulta.seleccionar_responsable",
+        "EstadoConsulta.popover_responsable_abierto",
+        "EstadoConsulta.popover_responsable_instancia",
+        "EstadoConsulta.elegir_responsable",
+        "EstadoConsulta.abrir_popover_responsable",
+        "EstadoConsulta.cerrar_popover_responsable",
         "EstadoConsulta.cambiar_responsable_entrada",
         "EstadoConsulta.agregar_responsable",
     ):
@@ -1418,33 +1640,50 @@ def test_pagina_consulta_pasa_responsable_al_layout() -> None:
 
 
 def test_selector_responsable_es_accesible_tokenizado_y_usable_en_movil() -> None:
-    assert ARCHIVO_SELECTOR.is_file()
-    fuente = ARCHIVO_SELECTOR.read_text(encoding="utf-8")
+    assert ARCHIVO_PERFIL.is_file()
+    fuente = ARCHIVO_PERFIL.read_text(encoding="utf-8")
     for fragmento in (
         "var(--tema-",
-        "aria-live",
         'role="alert"',
         "Responsable activo",
         "Agregar",
-        "2.75rem",
         "Sin responsable",
         "aria-label",
+        "aria-expanded",
+        "aria-selected",
         "focus-visible",
-        "selector-responsable-content",
+        "perfil-responsable-popover",
+        "side=\"top\"",
+        "align=\"start\"",
+        "rx.popover.root",
+        "text-overflow: ellipsis",
+        "overflow-y: auto",
         "z-index: 60",
+        "min(260px, calc(100vw - 1.5rem))",
     ):
-        assert fragmento in fuente, f"Falta {fragmento!r} en selector_responsable.py"
-    # El componente es aislado: no importa estado, modelos ni datos del inventario.
-    arbol = _ast_archivo(ARCHIVO_SELECTOR)
+        assert fragmento in fuente, f"Falta {fragmento!r} en perfil_responsable.py"
+    assert "selector-responsable-estado" not in fuente
+    assert "TEXTO_SIN_SELECCION" not in fuente
+    assert "selector_responsable" not in fuente
+    # El componente de aplicación no importa estado, modelos ni datos del inventario.
+    arbol = _ast_archivo(ARCHIVO_PERFIL)
+    prohibidos = (
+        "inventario_ibe.estado",
+        "inventario_ibe.models",
+        "inventario_ibe.db",
+        "inventario_ibe.consulta",
+        "inventario_ibe.gestion",
+        "inventario_ibe.paginas",
+    )
     for nodo in ast.walk(arbol):
         if isinstance(nodo, ast.ImportFrom) and nodo.module:
-            assert not nodo.module.startswith("inventario_ibe"), (
-                f"selector_responsable.py no debe importar {nodo.module}"
+            assert not nodo.module.startswith(prohibidos), (
+                f"perfil_responsable.py no debe importar {nodo.module}"
             )
         elif isinstance(nodo, ast.Import):
             for alias in nodo.names:
-                assert not alias.name.startswith("inventario_ibe"), (
-                    f"selector_responsable.py no debe importar {alias.name}"
+                assert not alias.name.startswith(prohibidos), (
+                    f"perfil_responsable.py no debe importar {alias.name}"
                 )
 
 
@@ -1560,25 +1799,27 @@ def test_componente_historial_es_aislado_tokenizado_y_solo_lectura() -> None:
         "aria-label",
         "focus-visible",
         "2.75rem",
+        "var(--tema-altura-control-escritorio, 36px)",
         "Anterior",
         "Siguiente",
         "No hay movimientos",
-        "Sin dato",
+        "—",
     ):
         assert fragmento in fuente, f"Falta {fragmento!r} en historial.py"
-    for prohibido in ("Editar", "Eliminar", "borrar", "delete"):
+    for prohibido in ("Editar", "Eliminar", "borrar", "delete", "Sin dato", "border-left"):
         assert prohibido not in fuente
     arbol = _ast_archivo(archivo)
+    modulo_permitido = "inventario_ibe.components.data_table_shell"
     for nodo in ast.walk(arbol):
         if isinstance(nodo, ast.ImportFrom) and nodo.module:
-            assert not nodo.module.startswith("inventario_ibe"), (
-                f"historial.py no debe importar {nodo.module}"
-            )
+            assert nodo.module == modulo_permitido or not nodo.module.startswith(
+                "inventario_ibe"
+            ), f"historial.py no debe importar {nodo.module}"
         elif isinstance(nodo, ast.Import):
             for alias in nodo.names:
-                assert not alias.name.startswith("inventario_ibe"), (
-                    f"historial.py no debe importar {alias.name}"
-                )
+                assert alias.name == modulo_permitido or not alias.name.startswith(
+                    "inventario_ibe"
+                ), f"historial.py no debe importar {alias.name}"
 
 
 def test_estado_formularios_flujo_completo_en_bd_temporal(tmp_path: Path) -> None:
@@ -1633,6 +1874,36 @@ def test_estado_define_campos_eventos_y_catalogos_de_formulario() -> None:
         assert nombre in fuente
 
 
+def test_estado_ficha_unificada_modos_secciones_y_titulo_accesible() -> None:
+    arbol = _ast_archivo(ARCHIVO_ESTADO)
+    clase = _clase(arbol, "EstadoConsulta")
+    campos = _nombres_asignados(clase)
+    assert {
+        "ficha_abierta",
+        "ficha_origen",
+        "ficha_id",
+        "ficha_modo",
+    } <= campos
+    metodos = _metodos(clase)
+    assert {
+        "abrir_ficha",
+        "cerrar_ficha",
+        "ficha_secciones",
+        "ficha_titulo_accesible",
+        "abrir_formulario_editar_ficha",
+        "abrir_descuento_ficha",
+        "cancelar_accion",
+    } <= metodos
+    fuente = ARCHIVO_ESTADO.read_text(encoding="utf-8")
+    for nombre in (
+        "secciones_detalle_reactivo",
+        "secciones_detalle_biblioteca",
+        "tiene_datos_nfpa",
+        "resumen_rango",
+    ):
+        assert nombre in fuente
+
+
 def test_componente_formulario_y_ficha_tienen_campos_acciones_y_tokens() -> None:
     formulario = RAIZ / "inventario_ibe" / "components" / "formulario.py"
     assert formulario.is_file()
@@ -1652,6 +1923,7 @@ def test_componente_formulario_y_ficha_tienen_campos_acciones_y_tokens() -> None
         "role=\"alert\"",
         "var(--tema-",
         "2.75rem",
+        "var(--tema-altura-control-escritorio, 36px)",
         "focus-visible",
         "formulario_reactivo",
         "formulario_biblioteca",
@@ -1684,9 +1956,11 @@ def test_paginas_integran_nuevo_formularios_y_ficha_editar() -> None:
         fuente = (RAIZ / "inventario_ibe" / "paginas" / nombre).read_text(
             encoding="utf-8"
         )
-        assert '"+ Nuevo"' in fuente or "'+ Nuevo'" in fuente
+        assert '"Nuevo"' in fuente
+        assert '"+ Nuevo"' not in fuente and "'+ Nuevo'" not in fuente
         assert f'abrir_formulario_nuevo("{origen}")' in fuente
-        assert "formulario_reactivo" in fuente or "formulario_biblioteca" in fuente
+        assert "cuerpo_formulario" in fuente
+        assert "dialogo_formulario" in fuente
         assert "on_editar" in fuente
         assert "Stock mínimo" not in fuente or nombre == "reactivos.py"
 
@@ -1746,6 +2020,7 @@ def test_dialogo_confirmacion_y_ficha_tienen_accion_eliminar() -> None:
         "var(--tema-",
         "focus-visible",
         "2.75rem",
+        "var(--tema-altura-control-escritorio, 36px)",
         'role="alert"',
         "on_open_change",
     ):
@@ -1819,15 +2094,15 @@ def test_componente_descuento_y_fichas_solo_reactivo_tienen_boton() -> None:
     assert componente.is_file()
     fuente = componente.read_text(encoding="utf-8")
     for fragmento in (
-        "Descontar consumo",
         "Cantidad a descontar",
         "Unidad",
         "Disponible",
-        "Confirmar",
+        "Aplicar",
         "Cancelar",
         "role=\"alert\"",
         "var(--tema-",
         "2.75rem",
+        "var(--tema-altura-control-escritorio, 36px)",
         "focus-visible",
     ):
         assert fragmento in fuente, f"Falta {fragmento!r} en descuento.py"
@@ -2175,6 +2450,7 @@ def test_estado_y_paginas_integran_importacion() -> None:
         'role="alert"',
         "var(--tema-",
         "2.75rem",
+        "var(--tema-altura-control-escritorio, 36px)",
         "focus-visible",
         "importacion_avisos_texto",
         "importacion_duplicados_texto",
@@ -2413,3 +2689,85 @@ def test_estado_y_paginas_integran_exportacion_y_descarga() -> None:
     )
     assert "api_transformer" in app
     assert "/exportaciones/" in app
+
+
+_SCRIPT_GUARDIA_RESPONSABLE = r"""
+import os
+from pathlib import Path
+
+from sqlalchemy import select
+
+from inventario_ibe import db
+from inventario_ibe.estado import EstadoConsulta
+from inventario_ibe.models import HistorialCambio, Reactivo, Responsable
+
+ruta = Path(os.environ["INVENTARIO_BD_PRUEBA"])
+db.RUTA_BD_POR_DEFECTO = ruta
+db.init_db(ruta)
+
+s = EstadoConsulta()
+s.cargar_inventario()
+
+# Responsable activo no persistido en la tabla: la guardia lo limpia y avisa.
+s.responsable_activo = "Fantasma"
+s.responsable_recordado = "Fantasma"
+assert s.exigir_responsable_activo() is None
+assert s.responsable_activo is None
+assert s.responsable_recordado == ""
+assert "responsable" in (s.responsable_error or "").lower()
+assert s.puede_escribir is False
+
+# Alta en tabla: la guardia devuelve la grafía vigente de la tabla.
+with db.fabrica_sesiones()() as sesion:
+    sesion.add(Responsable(nombre="Ana Pérez"))
+    sesion.commit()
+s.cargar_responsables()
+s.responsable_activo = "  ana   pérez "
+s.responsable_recordado = "  ana   pérez "
+assert s.exigir_responsable_activo() == "Ana Pérez"
+assert s.responsable_activo == "Ana Pérez"
+assert s.responsable_recordado == "Ana Pérez"
+assert s.responsable_error is None
+assert s.aviso_responsable_modal is None
+
+# Activo caducado: abrir un formulario queda bloqueado sin escribir.
+s.responsable_activo = "Otra Persona"
+s.abrir_formulario_nuevo("reactivos")
+assert s.formulario_abierto is False
+assert s.responsable_activo is None
+assert s.responsable_recordado == ""
+with db.fabrica_sesiones()() as sesion:
+    assert sesion.scalars(select(Reactivo)).all() == []
+    assert sesion.scalars(select(HistorialCambio)).all() == []
+print("gestion-guardia-ok")
+"""
+
+
+def test_estado_guardia_comprueba_vigencia_del_responsable_en_tabla(
+    tmp_path: Path,
+) -> None:
+    salida = _ejecutar_script_gestion(
+        _SCRIPT_GUARDIA_RESPONSABLE,
+        tmp_path / "guardia_responsable.db",
+        "test_estado_guardia_comprueba_vigencia_del_responsable_en_tabla",
+    )
+    assert "gestion-guardia-ok" in salida
+
+
+def test_layout_una_sola_instancia_de_popover_por_viewport() -> None:
+    fuente = ARCHIVO_LAYOUT.read_text(encoding="utf-8")
+    for fragmento in (
+        "def _abierto_para_instancia(",
+        '"sidebar"',
+        '"drawer"',
+        "responsable_instancia",
+    ):
+        assert fragmento in fuente, f"Falta {fragmento!r} en layout.py"
+    assert "rx.window_event_listener" in ARCHIVO_PAGINA.read_text(encoding="utf-8")
+    assert "inicializar_ancho_ventana" in ARCHIVO_PAGINA.read_text(encoding="utf-8")
+    assert "actualizar_ancho_ventana" in ARCHIVO_PAGINA.read_text(encoding="utf-8")
+    drawer = fuente.split("def drawer_movil(", 1)[1].split("def estructura_consulta(", 1)[0]
+    assert '"margin_top": "auto"' in drawer
+    assert '"height": "100%"' in drawer
+    assert "dismissible=dismissible" in drawer
+    assert "rx.cond(abierto_drawer, False, True)" in drawer

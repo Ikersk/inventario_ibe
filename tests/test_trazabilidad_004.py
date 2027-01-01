@@ -93,6 +93,10 @@ MATRIZ: dict[str, dict[str, tuple[object, ...]]] = {
             "test_estado_gestion.py",
             "test_estado_responsable_flujo_completo_en_bd_temporal",
             "test_estado_define_campos_eventos_y_guard_de_responsable",
+        )
+        + _p(
+            "test_estado_catalogos.py",
+            "test_estado_catalogos_vigencia_responsable_en_escrituras",
         ),
         "evidencias": ("E-BIT-02",),
     },
@@ -104,10 +108,18 @@ MATRIZ: dict[str, dict[str, tuple[object, ...]]] = {
             "test_estado_importacion_flujo_completo_en_bd_temporal",
             "test_estado_exportacion_vistas_filtradas_y_limpieza",
             "test_estado_historial_pagina_ordena_y_conserva_estado_vacio",
+            "test_estado_guardia_comprueba_vigencia_del_responsable_en_tabla",
         )
         + _p(
             "test_escritura.py",
             "test_confirmar_importacion_sin_responsable_no_escribe",
+        )
+        + _p(
+            "test_estado_catalogos.py",
+            "test_estado_catalogos_vigencia_responsable_en_escrituras",
+            "test_estado_catalogos_rechazos_y_guardias",
+            "test_estado_catalogos_renombrar_responsable",
+            "test_estado_catalogos_eliminar_responsable",
         ),
         "evidencias": ("E-BIT-02",),
     },
@@ -115,12 +127,21 @@ MATRIZ: dict[str, dict[str, tuple[object, ...]]] = {
         "pruebas": _p(
             "test_gestion_bitacora.py",
             "test_tipos_de_accion_son_una_lista_cerrada_en_espanol",
+            "test_datos_entrada_catalogo_tiene_los_campos_de_rf_12",
+            "test_datos_entrada_limpieza_tiene_los_campos_de_rf_12",
         )
         + _p(
             "test_escritura.py",
             "test_registrar_bitacora_persiste_con_todos_los_campos_tras_reabrir",
             "test_crear_reactivo_persiste_normalizado_y_registra_creacion",
             "test_confirmar_importacion_inserta_todo_y_registra_una_sola_entrada",
+            "test_renombrar_valor_catalogo_actualiza_solo_el_campo_y_bitacora_rf_12",
+            "test_tipos_de_registro_admiten_catalogo_en_bitacora",
+            "test_limpiar_historial_vacia_todo_y_deja_solo_la_entrada_de_limpieza",
+        )
+        + _p(
+            "test_estado_catalogos.py",
+            "test_estado_catalogos_renombrado_y_bitacora",
         ),
         "evidencias": ("E-BIT-04", "E-BIT-09"),
     },
@@ -132,6 +153,11 @@ MATRIZ: dict[str, dict[str, tuple[object, ...]]] = {
             "test_impacto_descuento_incluye_anterior_descontada_resultante_y_unidad",
             "test_impacto_eliminacion_conserva_instantanea_completa_del_registro",
             "test_impacto_importacion_incluye_archivo_y_conteos_del_resumen",
+            "test_impacto_catalogo_incluye_grafias_y_entidad_singular_o_plural",
+        )
+        + _p(
+            "test_escritura.py",
+            "test_renombrar_categoria_biblioteca_actualiza_entidad_y_bitacora",
         ),
         "evidencias": ("E-BIT-04", "E-BIT-09"),
     },
@@ -142,6 +168,10 @@ MATRIZ: dict[str, dict[str, tuple[object, ...]]] = {
             "test_componente_historial_es_aislado_tokenizado_y_solo_lectura",
             "test_estado_define_campos_eventos_y_lectura_de_historial",
             "test_layout_y_pagina_navegan_a_la_tercera_seccion_historial",
+        )
+        + _p(
+            "test_estado_limpieza_historial.py",
+            "test_estado_limpieza_historial_confirma_y_refleja_otras_sesiones",
         ),
         "evidencias": ("E-BIT-07",),
     },
@@ -150,10 +180,16 @@ MATRIZ: dict[str, dict[str, tuple[object, ...]]] = {
             "test_escritura.py",
             "test_registrar_bitacora_persiste_con_todos_los_campos_tras_reabrir",
             "test_bitacora_es_de_solo_anexar_en_la_api_de_escritura",
+            "test_limpiar_historial_vacia_todo_y_deja_solo_la_entrada_de_limpieza",
+            "test_segunda_limpieza_consecutiva_borra_tambien_la_entrada_anterior",
         )
         + _p(
             "test_estado_gestion.py",
             "test_componente_historial_es_aislado_tokenizado_y_solo_lectura",
+        )
+        + _p(
+            "test_estado_limpieza_historial.py",
+            "test_estado_limpieza_historial_confirma_y_refleja_otras_sesiones",
         ),
         "evidencias": ("E-BIT-07",),
     },
@@ -170,6 +206,19 @@ MATRIZ: dict[str, dict[str, tuple[object, ...]]] = {
             "test_estado_gestion.py",
             "test_estado_define_campos_eventos_y_catalogos_de_formulario",
             "test_componente_formulario_y_ficha_tienen_campos_acciones_y_tokens",
+        )
+        + _p(
+            "test_gestion_validacion.py",
+            "test_unidades_abiertas_se_aceptan_sin_lista_cerrada",
+            "test_unidad_ausente_o_solo_espacios_es_valida",
+        )
+        + _p(
+            "test_estado_catalogos.py",
+            "test_estado_catalogos_carga_navegacion_y_unidades",
+        )
+        + _p(
+            "test_pulido_interfaz.py",
+            "test_formulario_unidades_son_extensibles_con_sin_unidad",
         ),
         "evidencias": ("E-BIT-03",),
     },
@@ -192,6 +241,10 @@ MATRIZ: dict[str, dict[str, tuple[object, ...]]] = {
             "test_campos_numericos_aceptan_gramatica_vigente",
             "test_campos_numericos_opcionales_ausentes_son_validos",
             "test_concentracion_puro_se_permite_sin_valor_pero_no_con_valor",
+            "test_unidad_de_cantidad_puro_no_tiene_regla_especial",
+            "test_validar_unidad_acepta_texto_abierto_normalizado",
+            "test_validar_unidad_ausente_es_valida",
+            "test_validar_unidad_rechaza_no_texto",
         )
         + _p(
             "test_escritura.py",
@@ -297,8 +350,14 @@ MATRIZ: dict[str, dict[str, tuple[object, ...]]] = {
         "pruebas": _p(
             "test_gestion_catalogos.py",
             "test_opciones_catalogo_filtra_vacios_deduplica_y_ordena_alfabeticamente",
+            "test_opciones_catalogo_usa_la_grafia_representativa_mas_frecuente",
+            "test_clases_y_valores_suman_variantes_con_representativa_mas_frecuente",
             "test_opciones_nfpa_conserva_valores_libres_sin_conversion",
             "test_componente_extensible_select_es_aislado_tokenizado_y_accesible",
+        )
+        + _p(
+            "test_pulido_interfaz.py",
+            "test_formulario_unidades_son_extensibles_con_sin_unidad",
         ),
         "evidencias": ("E-BIT-03",),
     },
@@ -309,6 +368,8 @@ MATRIZ: dict[str, dict[str, tuple[object, ...]]] = {
             "test_resolver_valor_devuelve_nuevo_normalizado_sin_duplicar",
             "test_resolver_valor_rechaza_valor_vacio",
             "test_normalizar_valor_nuevo_rechaza_vacio_en_espanol",
+            "test_normalizar_valor_catalogo_rechaza_vacio_en_espanol",
+            "test_identidad_de_catalogo_normaliza_espacios_y_mayusculas_sin_plegar_tildes",
         ),
         "evidencias": ("E-BIT-03",),
     },
@@ -318,6 +379,12 @@ MATRIZ: dict[str, dict[str, tuple[object, ...]]] = {
             "test_catalogos_es_puro_y_no_importa_interfaz_ni_bd",
             "test_componente_extensible_select_es_aislado_tokenizado_y_accesible",
             "test_opciones_nfpa_conserva_valores_libres_sin_conversion",
+            "test_cada_catalogo_es_independiente_en_identidad_y_conteo",
+            "test_renombrar_no_considera_duplicado_un_valor_de_otro_catalogo",
+        )
+        + _p(
+            "test_componentes_aislamiento.py",
+            "test_ningun_componente_importa_modulos_del_inventario",
         ),
         "evidencias": ("E-BIT-03",),
     },
@@ -455,6 +522,14 @@ MATRIZ: dict[str, dict[str, tuple[object, ...]]] = {
             "test_leer_lote_conserva_no_conformes_en_observaciones_con_etiquetas_y_orden_estable",
             "test_leer_lote_convierte_valores_validos_en_texto_segun_gramatica_y_puro",
             "test_leer_lote_es_puro_usa_read_only_y_clasifica_la_taxonomia",
+        )
+        + _p(
+            "test_importacion.py",
+            "test_leer_lote_acepta_unidades_abiertas_normalizadas_y_vacias_como_ausentes",
+        )
+        + _p(
+            "test_exportacion.py",
+            "test_exportar_e_importar_unidades_abiertas_y_ausentes_sin_conversion",
         ),
         "evidencias": ("E-BIT-09",),
     },
@@ -531,6 +606,7 @@ MATRIZ: dict[str, dict[str, tuple[object, ...]]] = {
             "test_init_db_invoca_la_migracion_y_conserva_datos",
             "test_reiniciar_esquema_acepta_bd_migrada",
             "test_modelos_de_bitacora_y_responsable_persisten",
+            "test_esquema_007_no_anade_tablas_ni_columnas",
         ),
         "evidencias": ("E-BIT-01",),
     },
@@ -611,6 +687,10 @@ MATRIZ: dict[str, dict[str, tuple[object, ...]]] = {
             "test_catalogos_es_puro_y_no_importa_interfaz_ni_bd",
         )
         + _p(
+            "test_gestion_responsables.py",
+            "test_modulo_responsables_es_puro_sin_bd_ni_interfaz",
+        )
+        + _p(
             "test_gestion_bitacora.py",
             "test_modulo_es_puro_sin_reloj_ni_dependencias_de_bd_ui",
         )
@@ -634,6 +714,10 @@ MATRIZ: dict[str, dict[str, tuple[object, ...]]] = {
         + _p(
             "test_trazabilidad_004.py",
             "test_matriz_rf_rnf_completa_sin_faltantes_ni_sobrantes",
+        )
+        + _p(
+            "test_trazabilidad_007.py",
+            "test_matriz_rf_rnf_completa_sin_faltantes_ni_sobrantes",
         ),
         "evidencias": (),
     },
@@ -649,6 +733,14 @@ MATRIZ: dict[str, dict[str, tuple[object, ...]]] = {
         + _p(
             "test_trazabilidad_004.py",
             "test_matriz_rf_rnf_completa_sin_faltantes_ni_sobrantes",
+        )
+        + _p(
+            "test_trazabilidad_005.py",
+            "test_matriz_rf_rnf_completa_sin_faltantes_ni_sobrantes",
+        )
+        + _p(
+            "test_trazabilidad_007.py",
+            "test_matriz_rf_rnf_completa_sin_faltantes_ni_sobrantes",
         ),
         "evidencias": ("E-BIT-01",),
     },
@@ -658,6 +750,7 @@ MATRIZ: dict[str, dict[str, tuple[object, ...]]] = {
             "test_fallo_inyectado_en_bitacora_revierte_creacion_y_edicion",
             "test_fallo_inyectado_en_descuento_revierte_cantidad_y_bitacora",
             "test_fallo_inyectado_en_importacion_revierte_todos_los_registros",
+            "test_fallo_inyectado_en_renombrado_revierte_registros_y_bitacora",
         )
         + _p(
             "test_importacion.py",
@@ -666,6 +759,7 @@ MATRIZ: dict[str, dict[str, tuple[object, ...]]] = {
         + _p(
             "test_migracion.py",
             "test_migrar_esquema_conserva_filas_y_crea_columna_y_tablas",
+            "test_esquema_007_no_anade_tablas_ni_columnas",
         ),
         "evidencias": ("E-BIT-01", "E-BIT-10"),
     },

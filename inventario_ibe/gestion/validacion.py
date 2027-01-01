@@ -1,10 +1,12 @@
-"""Validación pura de los formularios de gestión (RF-12, RF-13, RF-23).
+"""Validación pura de los formularios de gestión (RF-12, RF-13, RF-21, RF-23).
 
 Reutiliza las gramáticas vigentes de `inventario_ibe.ingesta` sin modificarlas:
 la cantidad numérica simple, los envases de dígitos ASCII, el estado físico
-canónico y la unidad especial «Puro» sin valor. Devuelve un diccionario
-`{campo: mensaje_en_espanol}` vacío cuando los datos son válidos; nunca convierte
-ni redondea los valores recibidos.
+canónico y la unidad especial «Puro» sin valor. Las unidades de cantidad y de
+concentración se validan como texto abierto normalizado (sin lista cerrada) y
+el texto vacío o solo con espacios equivale a unidad ausente. Devuelve un
+diccionario `{campo: mensaje_en_espanol}` vacío cuando los datos son válidos;
+nunca convierte ni redondea los valores recibidos.
 """
 
 from __future__ import annotations
@@ -13,26 +15,12 @@ from collections.abc import Mapping
 from decimal import Decimal, InvalidOperation
 from math import isfinite
 
+from inventario_ibe.gestion.catalogos import es_puro_unidad
 from inventario_ibe.ingesta.limpieza import (
     normalizar_estado_fisico,
     parsear_envases,
 )
 from inventario_ibe.ingesta.texto import parsear_numero_simple
-
-#: Unidades fijas de cantidad del formulario (RF-10).
-UNIDADES_CANTIDAD: tuple[str, ...] = ("ml", "L", "µL", "g", "kg", "mg")
-
-#: Unidades fijas de concentración del formulario (RF-10); «Puro» sin valor.
-UNIDADES_CONCENTRACION: tuple[str, ...] = (
-    "%",
-    "M",
-    "mM",
-    "µM",
-    "N",
-    "mg/mL",
-    "X",
-    "Puro",
-)
 
 #: Estados físicos canónicos admitidos en el formulario (RF-10).
 ESTADOS_FISICOS: tuple[str, ...] = ("Sólido", "Líquido", "Otros")
@@ -56,13 +44,7 @@ _MENSAJE_CONCENTRACION = (
     "La concentración debe ser un número válido sin signo inicial "
     "(por ejemplo, 2,5 o 1e3)."
 )
-_MENSAJE_UNIDAD = (
-    "La unidad de cantidad no es válida. Usa ml, L, µL, g, kg o mg."
-)
-_MENSAJE_UNIDAD_CONCENTRACION = (
-    "La unidad de concentración no es válida. "
-    "Usa %, M, mM, µM, N, mg/mL, X o Puro."
-)
+_MENSAJE_UNIDAD = "La unidad debe ser un texto válido."
 _MENSAJE_ENVASES = (
     "El número de envases debe ser una secuencia no vacía de dígitos "
     "(por ejemplo, 2)."
@@ -78,14 +60,6 @@ def _es_vacio(valor: object) -> bool:
     if isinstance(valor, str):
         return not valor.strip()
     return False
-
-
-def _texto_normalizado(valor: object) -> str | None:
-    """Texto recortado de un campo de formulario; no numérico o vacío es `None`."""
-    if not isinstance(valor, str):
-        return None
-    texto = valor.strip()
-    return texto or None
 
 
 def _numero_simple_valido(valor: object) -> bool:
@@ -124,22 +98,26 @@ def validar_concentracion_valor(valor: object) -> str | None:
     return None if _numero_simple_valido(valor) else _MENSAJE_CONCENTRACION
 
 
-def validar_unidad_cantidad(valor: object) -> str | None:
-    """Valida la unidad de cantidad contra la lista fija del formulario (RF-10)."""
-    if _es_vacio(valor):
+def validar_unidad(valor: object) -> str | None:
+    """Valida una unidad abierta de cantidad o de concentración (RF-21).
+
+    `None`, cadena vacía o solo espacios es válido como unidad ausente. Cualquier
+    texto con contenido se acepta sin lista cerrada y sin conversión; solo se
+    rechaza un valor que no sea texto, con un mensaje en español.
+    """
+    if valor is None:
         return None
-    if _texto_normalizado(valor) in UNIDADES_CANTIDAD:
+    if not isinstance(valor, str):
+        return _MENSAJE_UNIDAD
+    if not valor.strip():
         return None
-    return _MENSAJE_UNIDAD
+    return None
 
 
-def validar_unidad_concentracion(valor: object) -> str | None:
-    """Valida la unidad de concentración contra la lista fija del formulario (RF-10)."""
-    if _es_vacio(valor):
-        return None
-    if _texto_normalizado(valor) in UNIDADES_CONCENTRACION:
-        return None
-    return _MENSAJE_UNIDAD_CONCENTRACION
+#: Alias de compatibilidad de la API pública de validación de unidades (RF-21):
+#: ambos campos comparten la validación abierta de `validar_unidad`.
+validar_unidad_cantidad = validar_unidad
+validar_unidad_concentracion = validar_unidad
 
 
 def validar_envases(valor: object) -> str | None:
@@ -181,12 +159,14 @@ def validar_estado_fisico(valor: object) -> str | None:
 
 
 def validar_reactivo(datos: Mapping[str, object]) -> dict[str, str]:
-    """Devuelve errores por campo del formulario de reactivo; vacío si es válido (RF-12, RF-13).
+    """Devuelve errores por campo del formulario de reactivo; vacío si es válido (RF-12, RF-13, RF-21).
 
     Comprueba nombre y zona obligatorios, las gramáticas numéricas de cantidad,
-    concentración y stock mínimo, las unidades fijas, el estado físico canónico,
-    los envases con dígitos ASCII y los tres niveles NFPA de 0 a 4. La unidad
-    «Puro» solo se admite sin valor numérico de concentración.
+    concentración y stock mínimo, las unidades abiertas de cantidad y
+    concentración, el estado físico canónico, los envases con dígitos ASCII y
+    los tres niveles NFPA de 0 a 4. La unidad «Puro» (detectada por su texto
+    normalizado sin distinguir mayúsculas ni espacios) solo se admite sin valor
+    numérico de concentración.
     """
     errores: dict[str, str] = {}
 
@@ -200,9 +180,9 @@ def validar_reactivo(datos: Mapping[str, object]) -> dict[str, str]:
 
     validadores = (
         ("cantidad", validar_cantidad),
-        ("unidad", validar_unidad_cantidad),
+        ("unidad", validar_unidad),
         ("concentracion_valor", validar_concentracion_valor),
-        ("concentracion_unidad", validar_unidad_concentracion),
+        ("concentracion_unidad", validar_unidad),
         ("stock_minimo", validar_stock_minimo),
         ("nro_envases", validar_envases),
         ("nfpa_salud", validar_nivel_nfpa),
@@ -215,9 +195,8 @@ def validar_reactivo(datos: Mapping[str, object]) -> dict[str, str]:
         if mensaje is not None:
             errores[campo] = mensaje
 
-    if (
-        _texto_normalizado(datos.get("concentracion_unidad")) == "Puro"
-        and not _es_vacio(datos.get("concentracion_valor"))
+    if es_puro_unidad(datos.get("concentracion_unidad")) and not _es_vacio(
+        datos.get("concentracion_valor")
     ):
         errores["concentracion_valor"] = (
             "La unidad «Puro» no admite valor numérico."

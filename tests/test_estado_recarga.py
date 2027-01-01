@@ -80,6 +80,31 @@ assert len(consulta.reactivos_datos) == 1
 assert len(consulta.biblioteca_datos) == 1
 assert consulta.total_reactivos == 1
 assert consulta.total_biblioteca == 1
+assert [kpi["etiqueta"] for kpi in consulta.kpis_reactivos] == [
+    "Total",
+    "Estantes",
+]
+assert [kpi["conteo"] for kpi in consulta.kpis_reactivos] == [1, 1]
+assert [kpi["es_total"] for kpi in consulta.kpis_reactivos] == [True, False]
+assert [kpi["etiqueta_accesible"] for kpi in consulta.kpis_reactivos] == [
+    None,
+    None,
+]
+assert consulta.catalogos_cargado is True
+assert consulta.catalogos_error is None
+vista_zonas = next(
+    catalogo["valores"]
+    for catalogo in consulta.catalogos_vista
+    if catalogo["clave"] == "zona"
+)
+assert [valor["representativa"] for valor in vista_zonas] == ["Estantes"]
+assert [valor["total"] for valor in vista_zonas] == [1]
+vista_categorias = next(
+    catalogo["valores"]
+    for catalogo in consulta.catalogos_vista
+    if catalogo["clave"] == "categoria_biblioteca"
+)
+assert [valor["representativa"] for valor in vista_categorias] == ["Química"]
 
 # Simula una recarga del inventario por consola y un refresco de la vista:
 # la sesión de Reflex conserva `cargado=True`, pero `on_load` debe releer.
@@ -96,9 +121,29 @@ assert {fila["nombre"] for fila in consulta.reactivos_datos} == {"Beta", "Gamma"
 assert len(consulta.biblioteca_datos) == 0
 assert consulta.total_reactivos == 2
 assert consulta.total_biblioteca == 0
-assert consulta.kpis_reactivos[1]["conteo"] == 0
-assert consulta.kpis_reactivos[2]["conteo"] == 1
-assert consulta.kpis_reactivos[3]["conteo"] == 1
+assert [kpi["etiqueta"] for kpi in consulta.kpis_reactivos] == [
+    "Total",
+    "Nevera",
+    "Mesón 3 central",
+]
+assert [kpi["conteo"] for kpi in consulta.kpis_reactivos] == [2, 1, 1]
+assert [kpi["es_total"] for kpi in consulta.kpis_reactivos] == [True, False, False]
+vista_zonas = next(
+    catalogo["valores"]
+    for catalogo in consulta.catalogos_vista
+    if catalogo["clave"] == "zona"
+)
+assert [valor["representativa"] for valor in vista_zonas] == [
+    "Mesón 3 central",
+    "Nevera",
+]
+assert [valor["total"] for valor in vista_zonas] == [1, 1]
+vista_categorias = next(
+    catalogo["valores"]
+    for catalogo in consulta.catalogos_vista
+    if catalogo["clave"] == "categoria_biblioteca"
+)
+assert vista_categorias == []
 assert consulta.reactivos_error is None
 assert consulta.biblioteca_error is None
 assert consulta.reactivos_cargado is True

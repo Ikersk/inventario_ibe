@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -20,13 +20,28 @@ from inventario_ibe import db
 from inventario_ibe.consulta.normalizacion import clave_orden
 from inventario_ibe.gestion import consumo
 from inventario_ibe.gestion.bitacora import (
+    LIMPIEZA_CAMBIO,
+    LIMPIEZA_PROCEDER,
+    LIMPIEZA_VACIO,
     TIPOS_ACCION,
+    datos_entrada_catalogo,
+    datos_entrada_limpieza,
+    evaluar_limpieza_historial,
     impacto_creacion,
     impacto_descuento,
     impacto_edicion,
     impacto_eliminacion,
     impacto_importacion,
     instantanea,
+)
+from inventario_ibe.gestion.catalogos import (
+    RENOMBRADO_ACTUALIZAR,
+    RENOMBRADO_INEXISTENTE,
+    RENOMBRADO_RECHAZADO_DUPLICADO,
+    RENOMBRADO_RECHAZADO_PURO,
+    RENOMBRADO_RECHAZADO_VACIO,
+    definicion_catalogo,
+    evaluar_renombrado,
 )
 from inventario_ibe.gestion.duplicados import (
     TIPO_BIBLIOTECA,
@@ -37,6 +52,15 @@ from inventario_ibe.gestion.importacion import (
     RESULTADO_ABORTADA,
     RESULTADO_CANCELADA,
     RESULTADO_CONFIRMADA,
+)
+from inventario_ibe.gestion.responsables import (
+    LONGITUD_MAXIMA_RESPONSABLE,
+    LONGITUD_MINIMA_RESPONSABLE,
+    ErrorNombreResponsable,
+    ErrorNombreResponsableDuplicado,
+    clave_responsable,
+    normalizar_nombre_responsable,
+    validar_nombre_responsable,
 )
 from inventario_ibe.gestion.validacion import validar_biblioteca, validar_reactivo
 from inventario_ibe.ingesta.limpieza import (
@@ -52,12 +76,24 @@ from inventario_ibe.models import (
     Responsable,
 )
 
-#: Tipos de registro admitidos en una entrada de bitácora (RF-5).
-TIPOS_REGISTRO: tuple[str, ...] = ("reactivo", "bibliográfico")
+#: Tipos de registro admitidos en una entrada de bitácora (RF-5; spec 007: RF-12;
+#: spec 008: RF-12).
+TIPOS_REGISTRO: tuple[str, ...] = (
+    "reactivo",
+    "bibliográfico",
+    "catálogo",
+    "historial",
+)
 
-#: Límites del nombre de responsable normalizado (RF-2).
-LONGITUD_MINIMA_RESPONSABLE = 1
-LONGITUD_MAXIMA_RESPONSABLE = 60
+#: Estados de la evaluación pura que rechazan el renombrado sin escribir (RF-9, RF-10, RF-13).
+_ESTADOS_RENOMBRADO_RECHAZO: frozenset[str] = frozenset(
+    {
+        RENOMBRADO_INEXISTENTE,
+        RENOMBRADO_RECHAZADO_VACIO,
+        RENOMBRADO_RECHAZADO_DUPLICADO,
+        RENOMBRADO_RECHAZADO_PURO,
+    }
+)
 
 #: Mensaje en español cuando una escritura no tiene responsable activo (RF-4).
 MENSAJE_RESPONSABLE_REQUERIDO = (
@@ -140,25 +176,26 @@ def _fabrica(motor=None):
     return db.fabrica_sesiones(motor)
 
 
-def _normalizar_nombre_responsable(nombre: object) -> str:
-    """Recorta y colapsa espacios del nombre; valida longitud 1–60 (RF-2)."""
-    if not isinstance(nombre, str):
-        raise ErrorValidacion("El nombre del responsable no puede estar vacío.")
-    normalizado = " ".join(nombre.split())
-    if not normalizado:
-        raise ErrorValidacion("El nombre del responsable no puede estar vacío.")
-    if len(normalizado) > LONGITUD_MAXIMA_RESPONSABLE:
-        raise ErrorValidacion(
-            "El nombre del responsable no puede superar los 60 caracteres."
-        )
-    if len(normalizado) < LONGITUD_MINIMA_RESPONSABLE:
-        raise ErrorValidacion("El nombre del responsable no puede estar vacío.")
-    return normalizado
+def _normalizar_nombre_escritura(nombre: object) -> str:
+    """Valida y normaliza el nombre con la lógica pura, en español (RF-28)."""
+    try:
+        return normalizar_nombre_responsable(nombre)
+    except ErrorNombreResponsable as error:
+        raise ErrorValidacion(str(error)) from error
 
 
-def _clave_responsable(nombre: str) -> str:
-    """Clave de comparación: espacios normalizados y sin distinguir mayúsculas."""
-    return " ".join(nombre.split()).casefold()
+def _validar_nombre_escritura(
+    nombre: object,
+    existentes,
+    nombre_actual: str | None = None,
+) -> str:
+    """Valida el nombre contra la tabla y traduce el error puro (RF-28)."""
+    try:
+        return validar_nombre_responsable(nombre, existentes, nombre_actual)
+    except ErrorNombreResponsableDuplicado as error:
+        raise ErrorResponsableDuplicado(str(error)) from error
+    except ErrorNombreResponsable as error:
+        raise ErrorValidacion(str(error)) from error
 
 
 def agregar_responsable(
@@ -175,15 +212,11 @@ def agregar_responsable(
     acepta por uniformidad de firma, pero agregar un responsable no genera entrada
     de bitácora: RF-5 solo registra movimientos del inventario.
     """
-    normalizado = _normalizar_nombre_responsable(nombre)
-    clave_nueva = _clave_responsable(normalizado)
+    normalizado = _normalizar_nombre_escritura(nombre)
 
     with _fabrica(motor)() as sesion:
         existentes = sesion.scalars(select(Responsable.nombre)).all()
-        if any(_clave_responsable(existente) == clave_nueva for existente in existentes):
-            raise ErrorResponsableDuplicado(
-                "Ya existe un responsable con ese nombre."
-            )
+        normalizado = _validar_nombre_escritura(normalizado, existentes)
         sesion.add(Responsable(nombre=normalizado))
         try:
             sesion.commit()
@@ -216,6 +249,234 @@ def listar_responsables(
     return sorted(nombres, key=lambda nombre: (clave_orden(nombre), nombre))
 
 
+def buscar_responsable(nombre: object, *, motor=None) -> str | None:
+    """Devuelve la grafía vigente del responsable que coincide o `None` (RF-29).
+
+    Compara espacios normalizados y sin distinguir mayúsculas, conservando las
+    tildes. Es una lectura sin escritura ni confirmación.
+    """
+    if not isinstance(nombre, str):
+        return None
+    clave = clave_responsable(nombre)
+    if not clave:
+        return None
+    with _fabrica(motor)() as sesion:
+        nombres = list(
+            sesion.scalars(select(Responsable.nombre).order_by(Responsable.id)).all()
+        )
+    for existente in nombres:
+        if clave_responsable(existente) == clave:
+            return existente
+    return None
+
+
+def renombrar_responsable(
+    nombre_actual: object,
+    nombre_nuevo: object,
+    hoy: datetime | None = None,
+    *,
+    motor=None,
+) -> str | None:
+    """Renombra un responsable de la tabla compartida sin reescribir la bitácora (RF-28).
+
+    Valida el nombre nuevo con la lógica pura (1–60 caracteres, sin duplicados que
+    ignoren mayúsculas ni espacios y sin fusionar responsables). Si coincide en
+    identidad con el nombre actual, no escribe y devuelve `None`. Si actualiza la
+    tabla, devuelve el nombre nuevo normalizado. `hoy` se acepta por uniformidad
+    de firma, pero el renombrado no genera entrada de bitácora.
+    """
+    del hoy  # El renombrado de responsable no registra movimientos.
+    if not isinstance(nombre_actual, str):
+        raise ErrorNoEncontrado("El responsable indicado no existe.")
+    clave_actual = clave_responsable(nombre_actual)
+    if not clave_actual:
+        raise ErrorNoEncontrado("El responsable indicado no existe.")
+
+    with _fabrica(motor)() as sesion:
+        filas = list(
+            sesion.scalars(select(Responsable).order_by(Responsable.id)).all()
+        )
+        actual = next(
+            (
+                fila
+                for fila in filas
+                if clave_responsable(fila.nombre) == clave_actual
+            ),
+            None,
+        )
+        if actual is None:
+            raise ErrorNoEncontrado("El responsable indicado no existe.")
+        nuevo_normalizado = _validar_nombre_escritura(
+            nombre_nuevo, [fila.nombre for fila in filas], actual.nombre
+        )
+        if clave_responsable(nuevo_normalizado) == clave_actual:
+            return None
+        actual.nombre = nuevo_normalizado
+        try:
+            sesion.commit()
+        except IntegrityError as error:
+            sesion.rollback()
+            raise ErrorResponsableDuplicado(
+                "Ya existe un responsable con ese nombre."
+            ) from error
+        except BaseException:
+            sesion.rollback()
+            raise
+    return nuevo_normalizado
+
+
+def eliminar_responsable(
+    nombre: object,
+    hoy: datetime | None = None,
+    *,
+    motor=None,
+) -> str:
+    """Elimina un responsable de la tabla compartida sin tocar la bitácora (RF-30).
+
+    Rechaza con `ErrorNoEncontrado` si el responsable no existe. Devuelve la
+    grafía vigente eliminada. Las entradas históricas de la bitácora conservan el
+    nombre con el que se escribieron y la operación no genera entrada nueva.
+    `hoy` se acepta por uniformidad de firma y no se usa.
+    """
+    del hoy
+    if not isinstance(nombre, str):
+        raise ErrorNoEncontrado("El responsable indicado no existe.")
+    clave = clave_responsable(nombre)
+    if not clave:
+        raise ErrorNoEncontrado("El responsable indicado no existe.")
+
+    with _fabrica(motor)() as sesion:
+        fila = next(
+            (
+                candidata
+                for candidata in sesion.scalars(
+                    select(Responsable).order_by(Responsable.id)
+                ).all()
+                if clave_responsable(candidata.nombre) == clave
+            ),
+            None,
+        )
+        if fila is None:
+            raise ErrorNoEncontrado("El responsable indicado no existe.")
+        eliminado = fila.nombre
+        sesion.delete(fila)
+        try:
+            sesion.commit()
+        except BaseException:
+            sesion.rollback()
+            raise
+    return eliminado
+
+
+def contar_entradas_responsable(nombre: object, *, motor=None) -> int:
+    """Cuenta entradas de bitácora que conservan el nombre del responsable (RF-30).
+
+    La comparación usa la identidad normalizada (espacios y mayúsculas), es de
+    solo lectura y no modifica ni reescribe la bitácora.
+    """
+    if not isinstance(nombre, str):
+        return 0
+    clave = clave_responsable(nombre)
+    if not clave:
+        return 0
+    with _fabrica(motor)() as sesion:
+        responsables_historial = list(
+            sesion.scalars(select(HistorialCambio.responsable)).all()
+        )
+    return sum(
+        1
+        for responsable in responsables_historial
+        if clave_responsable(responsable) == clave
+    )
+
+
+def renombrar_valor_catalogo(
+    clave_catalogo: str,
+    valor_origen: object,
+    valor_nuevo: object,
+    responsable: str,
+    hoy: datetime,
+    *,
+    motor=None,
+) -> dict[str, object]:
+    """Renombra un valor de catálogo y bitacora el cambio en la misma transacción (RF-9 a RF-14).
+
+    Evalúa el renombrado con la lógica pura `catalogos.evaluar_renombrado`; si la
+    evaluación rechaza (valor vacío, duplicado en el mismo catálogo, destino
+    «Puro» con concentración numérica o valor de origen inexistente), lanza
+    `ErrorValidacion` en español sin modificar registros ni bitácora. Si no hay
+    cambio, devuelve el resumen sin escribir ni generar entrada. Si procede,
+    actualiza solo el campo del catálogo en todos los registros afectados y
+    registra una única entrada con los campos de RF-12, confirmando todo junto o
+    revirtiendo todo ante cualquier fallo. No convierte cantidades,
+    concentraciones ni stock mínimo y no toca `nro_envases`.
+    """
+    responsable_valido = _validar_responsable_escritura(responsable)
+    definicion = definicion_catalogo(clave_catalogo)
+    if definicion is None:
+        raise ErrorValidacion(f"El catálogo «{clave_catalogo}» no existe.")
+    if definicion.tipo_registro == "reactivo":
+        modelo = Reactivo
+    elif definicion.tipo_registro == "bibliográfico":
+        modelo = MaterialBibliografico
+    else:
+        raise ErrorValidacion(
+            f"El catálogo «{clave_catalogo}» no tiene un tipo de registro válido."
+        )
+
+    with _fabrica(motor)() as sesion:
+        with sesion.begin():
+            registros = list(
+                sesion.scalars(select(modelo).order_by(modelo.id)).all()
+            )
+            resultado = evaluar_renombrado(
+                registros, definicion, valor_origen, valor_nuevo
+            )
+            if resultado.estado in _ESTADOS_RENOMBRADO_RECHAZO:
+                raise ErrorValidacion(
+                    resultado.mensaje
+                    or "No se puede renombrar el valor del catálogo."
+                )
+            resumen: dict[str, object] = {
+                "estado": resultado.estado,
+                "clave_catalogo": definicion.clave,
+                "valor_anterior": resultado.valor_origen,
+                "valor_nuevo": resultado.valor_nuevo,
+                "registros": (
+                    resultado.registros_afectados
+                    if resultado.estado == RENOMBRADO_ACTUALIZAR
+                    else 0
+                ),
+            }
+            if resultado.estado != RENOMBRADO_ACTUALIZAR:
+                return resumen
+            nuevo_valor = resultado.valor_nuevo
+            if nuevo_valor is None:
+                raise ErrorValidacion("El valor nuevo del catálogo no es válido.")
+            por_id = {registro.id: registro for registro in registros}
+            for id_afectado in resultado.ids_afectados:
+                registro = por_id.get(id_afectado)
+                if registro is not None:
+                    setattr(registro, definicion.campo, nuevo_valor)
+            sesion.flush()
+            datos = datos_entrada_catalogo(
+                definicion,
+                resultado.valor_origen,
+                nuevo_valor,
+                resultado.registros_afectados,
+            )
+            registrar_bitacora(
+                sesion,
+                hoy,
+                responsable_valido,
+                datos["tipo_accion"],
+                datos["tipo_registro"],
+                datos["nombre_registro"],
+                datos["impacto"],
+            )
+            return resumen
+
+
 def registrar_bitacora(
     sesion: Session,
     hoy: datetime,
@@ -229,8 +490,9 @@ def registrar_bitacora(
 
     No confirma la transacción: el llamador debe hacerlo en el mismo `commit` que
     el cambio del inventario, de modo que el movimiento y su rastro se guarden o
-    se reviertan juntos. La bitácora es de solo anexar: esta función únicamente
-    agrega entradas nuevas.
+    se reviertan juntos. Esta función únicamente agrega entradas nuevas; el
+    vaciado total confirmado de la bitácora (spec 008, RF-13) vive en
+    `limpiar_historial`.
     """
     if tipo_accion not in TIPOS_ACCION:
         raise ErrorValidacion(
@@ -252,6 +514,55 @@ def registrar_bitacora(
     )
     sesion.add(entrada)
     return entrada
+
+
+def limpiar_historial(
+    responsable: str,
+    hoy: datetime,
+    *,
+    conteo_esperado: int | None = None,
+    motor=None,
+) -> dict[str, object]:
+    """Vacía toda la bitácora y registra la entrada de la limpieza (RF-12, RF-13).
+
+    Es la única excepción acotada al principio de bitácora de solo anexar: borra
+    todas las entradas existentes, de cualquier tipo de acción, tipo de registro,
+    fecha o responsable, en una única transacción y, si procede, registra una
+    entrada nueva con el responsable, tipo de acción «limpieza de historial»,
+    tipo de registro «historial», nombre de registro «Todas las entradas» e
+    impacto con el número real de entradas eliminadas. El `DELETE` toma el
+    bloqueo de escritura antes de contar y su `rowcount` es el conteo atómico;
+    si la bitácora ya está vacía o el total no coincide con `conteo_esperado`,
+    se revierte sin borrar ni escribir nada. Devuelve `{"estado", "total"}`.
+    """
+    responsable_valido = _validar_responsable_escritura(responsable)
+
+    with _fabrica(motor)() as sesion:
+        try:
+            resultado_delete = sesion.execute(delete(HistorialCambio))
+            total = resultado_delete.rowcount or 0
+            decision = evaluar_limpieza_historial(total, conteo_esperado)
+            if decision.estado == LIMPIEZA_VACIO:
+                sesion.rollback()
+                return {"estado": LIMPIEZA_VACIO, "total": 0}
+            if decision.estado == LIMPIEZA_CAMBIO:
+                sesion.rollback()
+                return {"estado": LIMPIEZA_CAMBIO, "total": total}
+            datos = datos_entrada_limpieza(total)
+            registrar_bitacora(
+                sesion,
+                hoy,
+                responsable_valido,
+                datos["tipo_accion"],
+                datos["tipo_registro"],
+                datos["nombre_registro"],
+                datos["impacto"],
+            )
+            sesion.commit()
+            return {"estado": LIMPIEZA_PROCEDER, "total": total}
+        except BaseException:
+            sesion.rollback()
+            raise
 
 
 def _es_vacio(valor: object) -> bool:

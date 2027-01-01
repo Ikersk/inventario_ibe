@@ -193,6 +193,110 @@ def test_matriz_rnf2_estados_vacio_error_y_nfpa_ausente(modo: str) -> None:
 
 
 @pytest.mark.parametrize("modo", ["light", "dark"])
+def test_matriz_rnf2_superficie_tarjeta_texto(modo: str) -> None:
+    tokens = tema.tokens_de(modo)
+    for primer_plano in ("texto_principal", "texto_secundario"):
+        _afirmar(
+            tokens[primer_plano],
+            tokens["superficie_tarjeta"],
+            UMBRAL_TEXTO,
+            f"{modo}: {primer_plano} sobre superficie_tarjeta",
+        )
+
+
+@pytest.mark.parametrize("modo", ["light", "dark"])
+def test_matriz_rnf2_nivel4_sobre_fondos(modo: str) -> None:
+    """RNF-2 (006): texto de nivel 4 (encabezados y metadatos) sobre fondos."""
+    tokens = tema.tokens_de(modo)
+    for primer_plano in ("texto_secundario", "texto_atenuado"):
+        for fondo in ("fondo_pagina", "superficie"):
+            _afirmar(
+                tokens[primer_plano],
+                tokens[fondo],
+                UMBRAL_TEXTO,
+                f"{modo}: {primer_plano} (nivel 4) sobre {fondo}",
+            )
+
+
+@pytest.mark.parametrize("modo", ["light", "dark"])
+def test_matriz_rnf2_popover_texto_y_divisores(modo: str) -> None:
+    """RNF-2 (006): texto del popover y separadores finos >= 3:1."""
+    tokens = tema.tokens_de(modo)
+    for primer_plano in ("texto_principal", "texto_secundario", "texto_atenuado"):
+        _afirmar(
+            tokens[primer_plano],
+            tokens["portal_fondo"],
+            UMBRAL_TEXTO,
+            f"{modo}: {primer_plano} sobre portal_fondo (popover)",
+        )
+    for fondo in ("fondo_pagina", "superficie", "portal_fondo"):
+        _afirmar(
+            tokens["borde"],
+            tokens[fondo],
+            UMBRAL_COMPONENTE,
+            f"{modo}: borde (divisor fino) frente a {fondo}",
+        )
+
+
+@pytest.mark.parametrize("modo", ["light", "dark"])
+def test_matriz_rnf2_variantes_acento_derivadas(modo: str) -> None:
+    """RNF-2 (006): las variantes derivadas del acento institucional cumplen AA."""
+    from inventario_ibe import branding
+
+    variantes = tema.variantes_acento(branding.ACENTO_INSTITUCIONAL, modo)
+    tokens = tema.tokens_de(modo)
+    _afirmar(
+        variantes["texto_sobre_acento"],
+        variantes["acento"],
+        UMBRAL_TEXTO,
+        f"{modo}: texto_sobre_acento sobre acento (marca)",
+    )
+    _afirmar(
+        variantes["acento_fuerte"],
+        variantes["acento_suave"],
+        UMBRAL_TEXTO,
+        f"{modo}: acento_fuerte sobre acento_suave (marca)",
+    )
+    _afirmar(
+        tokens["texto_principal"],
+        variantes["acento_suave"],
+        UMBRAL_TEXTO,
+        f"{modo}: texto_principal sobre acento_suave (marca)",
+    )
+    for fondo in ("fondo_pagina", "superficie", "superficie_tarjeta"):
+        _afirmar(
+            variantes["acento"],
+            tokens[fondo],
+            UMBRAL_COMPONENTE,
+            f"{modo}: acento de marca frente a {fondo}",
+        )
+        _afirmar(
+            variantes["anillo_foco"],
+            tokens[fondo],
+            UMBRAL_COMPONENTE,
+            f"{modo}: anillo_foco de marca frente a {fondo}",
+        )
+    _afirmar(
+        variantes["anillo_foco"],
+        variantes["acento_suave"],
+        UMBRAL_COMPONENTE,
+        f"{modo}: anillo_foco sobre acento_suave (marca)",
+    )
+
+
+@pytest.mark.parametrize("modo", ["light", "dark"])
+def test_matriz_rnf2_superficie_tarjeta_componentes(modo: str) -> None:
+    tokens = tema.tokens_de(modo)
+    for color in ("acento", "borde_fuerte", "anillo_foco"):
+        _afirmar(
+            tokens[color],
+            tokens["superficie_tarjeta"],
+            UMBRAL_COMPONENTE,
+            f"{modo}: {color} frente a superficie_tarjeta",
+        )
+
+
+@pytest.mark.parametrize("modo", ["light", "dark"])
 def test_matriz_rnf4_alertas_ambar_y_rojo(modo: str) -> None:
     tokens = tema.tokens_de(modo)
     for grupo in ("ambar", "rojo"):
@@ -214,6 +318,36 @@ def test_matriz_rnf4_alertas_ambar_y_rojo(modo: str) -> None:
             UMBRAL_COMPONENTE,
             f"{modo}: alerta_{grupo}_borde frente a superficie",
         )
+
+
+def test_estado_activo_del_sidebar_contrasta_aa_en_ambos_modos() -> None:
+    """T12/T13/RNF-4: el estado activo homogéneo del sidebar cumple AA en claro y oscuro."""
+    claro = tema.tokens_de("light")
+    _afirmar(
+        claro["acento_fuerte"],
+        claro["acento_suave"],
+        UMBRAL_TEXTO,
+        "light: sidebar activo (acento_fuerte sobre acento_suave)",
+    )
+    _afirmar(
+        claro["acento"],
+        claro["acento_suave"],
+        UMBRAL_COMPONENTE,
+        "light: borde del sidebar activo (acento sobre acento_suave)",
+    )
+    oscuro = tema.tokens_de("dark")
+    _afirmar(
+        oscuro["texto_principal"],
+        oscuro["superficie_hover"],
+        UMBRAL_TEXTO,
+        "dark: sidebar activo (texto_principal sobre superficie_hover)",
+    )
+    _afirmar(
+        oscuro["acento"],
+        oscuro["superficie_hover"],
+        UMBRAL_COMPONENTE,
+        "dark: borde del sidebar activo (acento sobre superficie_hover)",
+    )
 
 
 def test_colores_nfpa_fijos_conservan_contraste_en_ambos_modos() -> None:

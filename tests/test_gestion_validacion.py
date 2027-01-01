@@ -138,24 +138,30 @@ def test_campos_numericos_opcionales_ausentes_son_validos(valor: object) -> None
 
 
 def test_concentracion_puro_se_permite_sin_valor_pero_no_con_valor() -> None:
-    assert (
-        validar_reactivo(
-            _reactivo(concentracion_valor=None, concentracion_unidad="Puro")
+    for unidad in ("Puro", " pUrO ", "PURO", "  puro  "):
+        assert (
+            validar_reactivo(
+                _reactivo(concentracion_valor=None, concentracion_unidad=unidad)
+            )
+            == {}
         )
-        == {}
-    )
-    assert (
-        validar_reactivo(
-            _reactivo(concentracion_valor="", concentracion_unidad="Puro")
+        assert (
+            validar_reactivo(
+                _reactivo(concentracion_valor="", concentracion_unidad=unidad)
+            )
+            == {}
         )
-        == {}
-    )
 
-    errores = validar_reactivo(
-        _reactivo(concentracion_valor="2,5", concentracion_unidad="Puro")
-    )
-    assert "concentracion_valor" in errores
-    assert "puro" in errores["concentracion_valor"].lower()
+        errores = validar_reactivo(
+            _reactivo(concentracion_valor="2,5", concentracion_unidad=unidad)
+        )
+        assert "concentracion_valor" in errores
+        assert "puro" in errores["concentracion_valor"].lower()
+        assert "numérico" in errores["concentracion_valor"].lower()
+
+
+def test_unidad_de_cantidad_puro_no_tiene_regla_especial() -> None:
+    assert validar_reactivo(_reactivo(unidad="Puro", cantidad="2,5")) == {}
 
 
 @pytest.mark.parametrize("valor", ["2.0", "1e3", "-3", "abc", "٢"])
@@ -188,14 +194,61 @@ def test_nfpa_acepta_enteros_de_cero_a_cuatro(valor: object) -> None:
     [
         ("unidad", "litros"),
         ("unidad", "ML"),
+        ("unidad", "m"),
+        ("unidad", "gal"),
+        ("unidad", "  g   por   L  "),
         ("concentracion_unidad", "litros"),
         ("concentracion_unidad", "m"),
+        ("concentracion_unidad", "mg / L"),
     ],
 )
-def test_unidades_fijas_invalidas_se_rechazan(campo: str, valor: str) -> None:
+def test_unidades_abiertas_se_aceptan_sin_lista_cerrada(
+    campo: str, valor: str
+) -> None:
+    assert validar_reactivo(_reactivo(**{campo: valor})) == {}
+
+
+@pytest.mark.parametrize("campo", ["unidad", "concentracion_unidad"])
+@pytest.mark.parametrize("valor", [None, "", "   ", "\t \n"])
+def test_unidad_ausente_o_solo_espacios_es_valida(
+    campo: str, valor: object
+) -> None:
+    assert validar_reactivo(_reactivo(**{campo: valor})) == {}
+
+
+@pytest.mark.parametrize("campo", ["unidad", "concentracion_unidad"])
+@pytest.mark.parametrize("valor", [123, 1.5, True, False, ["g"], {"u": "g"}])
+def test_unidad_no_texto_se_rechaza(campo: str, valor: object) -> None:
     errores = validar_reactivo(_reactivo(**{campo: valor}))
     assert campo in errores
     assert "unidad" in errores[campo].lower()
+    assert "texto" in errores[campo].lower()
+
+
+@pytest.mark.parametrize(
+    "valor", [" litros ", "  mg   por   mL  ", "µL", "M", "%", "gal"]
+)
+def test_validar_unidad_acepta_texto_abierto_normalizado(valor: str) -> None:
+    assert validacion.validar_unidad(valor) is None
+
+
+@pytest.mark.parametrize("valor", [None, "", "   ", "\t"])
+def test_validar_unidad_ausente_es_valida(valor: object) -> None:
+    assert validacion.validar_unidad(valor) is None
+
+
+@pytest.mark.parametrize("valor", [0, 2.5, True, [], {}])
+def test_validar_unidad_rechaza_no_texto(valor: object) -> None:
+    mensaje = validacion.validar_unidad(valor)
+    assert mensaje
+    assert "unidad" in mensaje.lower()
+
+
+def test_alias_heredados_de_unidad_delegan_en_validar_unidad() -> None:
+    assert validacion.validar_unidad_cantidad("litros") is None
+    assert validacion.validar_unidad_concentracion("m") is None
+    assert validacion.validar_unidad_cantidad(123) is not None
+    assert validacion.validar_unidad_concentracion(123) is not None
 
 
 @pytest.mark.parametrize(
