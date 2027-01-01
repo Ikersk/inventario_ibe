@@ -13,6 +13,7 @@ import reflex as rx
 from inventario_ibe.components.dialogo_confirmacion import dialogo_confirmacion
 from inventario_ibe.components.dialogos_gestion import (
     dialogo_eliminar_responsable,
+    dialogo_limpiar_historial,
     dialogo_renombrar_catalogo,
     dialogo_renombrar_responsable,
 )
@@ -80,6 +81,14 @@ def consulta() -> rx.Component:
             EstadoConsulta.confirmar_eliminar_responsable,
             EstadoConsulta.cancelar_eliminar_responsable,
             error=EstadoConsulta.responsable_eliminar_error,
+        ),
+        dialogo_limpiar_historial(
+            EstadoConsulta.limpieza_historial_abierta,
+            EstadoConsulta.limpieza_historial_mensaje,
+            EstadoConsulta.aviso_responsable_modal,
+            EstadoConsulta.confirmar_limpieza_historial,
+            EstadoConsulta.cancelar_limpieza_historial,
+            error=EstadoConsulta.limpieza_historial_error,
         ),
         importar(),
     )

@@ -31,6 +31,7 @@ ARCHIVO_ESTADO = RAIZ / "inventario_ibe" / "estado.py"
 PAGINA_REACTIVOS = RAIZ / "inventario_ibe" / "paginas" / "reactivos.py"
 PAGINA_BIBLIOTECA = RAIZ / "inventario_ibe" / "paginas" / "biblioteca.py"
 PAGINA_CATALOGOS = RAIZ / "inventario_ibe" / "paginas" / "catalogos.py"
+PAGINA_HISTORIAL = RAIZ / "inventario_ibe" / "paginas" / "historial.py"
 PAGINA_CONSULTA = RAIZ / "inventario_ibe" / "paginas" / "consulta.py"
 
 
@@ -48,6 +49,62 @@ def _modulos_importados(ruta: Path) -> set[str]:
                 for alias in nodo.names:
                     modulos.add(f"{base}.{alias.name}")
     return modulos
+
+
+def _funcion(ruta: Path, nombre: str) -> ast.FunctionDef:
+    arbol = ast.parse(ruta.read_text(encoding="utf-8"), filename=str(ruta))
+    return next(
+        nodo
+        for nodo in arbol.body
+        if isinstance(nodo, ast.FunctionDef) and nodo.name == nombre
+    )
+
+
+def _segmento_funcion(ruta: Path, nombre: str) -> str:
+    fuente = ruta.read_text(encoding="utf-8")
+    funcion = _funcion(ruta, nombre)
+    lineas = fuente.splitlines()
+    return "\n".join(lineas[funcion.lineno - 1 : funcion.end_lineno])
+
+
+def _es_subscript_kpi(nodo: ast.AST, clave: str) -> bool:
+    return (
+        isinstance(nodo, ast.Subscript)
+        and isinstance(nodo.value, ast.Name)
+        and nodo.value.id == "kpi"
+        and isinstance(nodo.slice, ast.Constant)
+        and nodo.slice.value == clave
+    )
+
+
+def _icono_de_tarjeta(nodo: ast.AST) -> str | None:
+    """Icono de una llamada `_tarjeta(...)`; `None` si la tarjeta no lleva."""
+    assert isinstance(nodo, ast.Call), ast.dump(nodo)
+    assert isinstance(nodo.func, ast.Name) and nodo.func.id == "_tarjeta"
+    assert len(nodo.args) == 1
+    argumento = nodo.args[0]
+    assert isinstance(argumento, ast.Constant)
+    assert argumento.value is None or isinstance(argumento.value, str)
+    return argumento.value
+
+
+def _ramas_condicionales(nodo: ast.AST) -> tuple[
+    list[tuple[ast.AST, str | None]], str | None
+]:
+    """Recorre una cadena de `rx.cond` y devuelve ([(condición, icono)], defecto)."""
+    ramas: list[tuple[ast.AST, str | None]] = []
+    actual = nodo
+    while (
+        isinstance(actual, ast.Call)
+        and isinstance(actual.func, ast.Attribute)
+        and isinstance(actual.func.value, ast.Name)
+        and actual.func.value.id == "rx"
+        and actual.func.attr == "cond"
+    ):
+        assert len(actual.args) == 3
+        ramas.append((actual.args[0], _icono_de_tarjeta(actual.args[1])))
+        actual = actual.args[2]
+    return ramas, _icono_de_tarjeta(actual)
 
 
 def test_ficha_secciones_orden_y_omision_sin_datos_nfpa() -> None:
@@ -584,6 +641,107 @@ def test_kpi_superficie_tarjeta_icono_y_activa_sin_cambio_de_peso() -> None:
     assert '"font_weight": _elegir' not in fuente
 
 
+def test_tarjeta_kpi_agrega_aria_label_solo_si_se_le_pasa() -> None:
+    """T4/RF-4: `etiqueta_accesible` opcional añade `aria-label` condicional."""
+    ruta = COMPONENTES / "kpi.py"
+    fuente = ruta.read_text(encoding="utf-8")
+    funcion = _funcion(ruta, "tarjeta_kpi")
+    argumentos = {
+        arg.arg: default
+        for arg, default in zip(funcion.args.kwonlyargs, funcion.args.kw_defaults)
+    }
+    assert "etiqueta_accesible" in argumentos
+    assert isinstance(argumentos["etiqueta_accesible"], ast.Constant)
+    assert argumentos["etiqueta_accesible"].value is None
+    assert funcion.args.kwonlyargs[-1].arg == "etiqueta_accesible"
+
+    segmento = _segmento_funcion(ruta, "tarjeta_kpi")
+    for fragmento in (
+        "if etiqueta_accesible is not None:",
+        'atributos["aria-label"] = etiqueta_accesible',
+        '"aria-pressed"',
+        "custom_attrs=atributos",
+    ):
+        assert fragmento in segmento, f"Falta {fragmento!r} en tarjeta_kpi"
+    # El `aria-label` no se fija de forma incondicional en `custom_attrs`.
+    assert segmento.count('"aria-label"') == 1
+
+    modulos = _modulos_importados(ruta)
+    assert "inventario_ibe.tema" not in modulos
+    assert "inventario_ibe.estado" not in modulos
+    assert "var(--tema-" in fuente
+
+
+def test_kpi_reactivo_icono_y_nombre_accesible_por_es_total() -> None:
+    """T4/RF-1, RF-2, RF-4: icono y etiqueta por `es_total`, no por texto."""
+    fuente = PAGINA_REACTIVOS.read_text(encoding="utf-8")
+    assert "Total de reactivos" not in fuente
+    funcion = _funcion(PAGINA_REACTIVOS, "_kpi_reactivo")
+    retorno = next(n for n in ast.walk(funcion) if isinstance(n, ast.Return))
+    ramas, defecto = _ramas_condicionales(retorno.value)
+    assert [_es_subscript_kpi(cond, "es_total") for cond, _ in ramas] == [
+        True,
+        False,
+        False,
+        False,
+    ]
+    assert [icono for _, icono in ramas] == [
+        "flask-conical",
+        "package",
+        "snowflake",
+        "table",
+    ]
+    # Una zona real no canónica (incluida una llamada «Total») no lleva icono.
+    assert defecto is None
+
+    segmento = _segmento_funcion(PAGINA_REACTIVOS, "_kpi_reactivo")
+    for fragmento in (
+        'kpi["etiqueta"]',
+        'kpi["conteo"]',
+        'kpi["activa"]',
+        'kpi["zona"]',
+        'kpi["es_total"]',
+        'etiqueta_accesible=kpi["etiqueta_accesible"]',
+        '"Estantes"',
+        '"Nevera"',
+        '"Mesón 3 central"',
+    ):
+        assert fragmento in segmento, f"Falta {fragmento!r} en _kpi_reactivo"
+    assert '"Total"' not in segmento
+    assert 'kpi["etiqueta"] ==' not in segmento
+    assert 'kpi["etiqueta"] !=' not in segmento
+    assert '== kpi["etiqueta"]' not in segmento
+
+
+def test_kpi_biblioteca_icono_y_nombre_accesible_por_es_total() -> None:
+    """T4/RF-1, RF-2, RF-4: Biblioteca sin comparar el literal derogado."""
+    fuente = PAGINA_BIBLIOTECA.read_text(encoding="utf-8")
+    assert "Total de Biblioteca" not in fuente
+    funcion = _funcion(PAGINA_BIBLIOTECA, "_kpi_biblioteca")
+    retorno = next(n for n in ast.walk(funcion) if isinstance(n, ast.Return))
+    ramas, defecto = _ramas_condicionales(retorno.value)
+    assert len(ramas) == 1
+    assert _es_subscript_kpi(ramas[0][0], "es_total")
+    assert ramas[0][1] == "book-open"
+    # Una categoría real (incluida una llamada «Total») no lleva icono.
+    assert defecto is None
+
+    segmento = _segmento_funcion(PAGINA_BIBLIOTECA, "_kpi_biblioteca")
+    for fragmento in (
+        'kpi["etiqueta"]',
+        'kpi["conteo"]',
+        'kpi["activa"]',
+        'kpi["categoria"]',
+        'kpi["es_total"]',
+        'etiqueta_accesible=kpi["etiqueta_accesible"]',
+    ):
+        assert fragmento in segmento, f"Falta {fragmento!r} en _kpi_biblioteca"
+    assert '"Total"' not in segmento
+    assert 'kpi["etiqueta"] ==' not in segmento
+    assert 'kpi["etiqueta"] !=' not in segmento
+    assert '== kpi["etiqueta"]' not in segmento
+
+
 def test_paginas_barras_de_acciones_primario_unico_e_iconos() -> None:
     for ruta in (PAGINA_REACTIVOS, PAGINA_BIBLIOTECA):
         fuente = ruta.read_text(encoding="utf-8")
@@ -847,8 +1005,12 @@ def test_dialogos_de_responsable_devuelven_foco_al_chip_si_origen_desaparece() -
     )[0]
     for bloque in (renombrar, eliminar):
         assert "foco_respaldo=SELECTOR_FOCO_CHIP_RESPONSABLE" in bloque
-    # Los diálogos existentes de la base conservan el valor por defecto sin respaldo.
-    assert gestion.count("foco_respaldo=") == 2
+    # El diálogo de limpieza del historial devuelve el foco al título de la sección.
+    limpiar_historial = gestion.split("def dialogo_limpiar_historial(", 1)[1]
+    assert "foco_respaldo=FOCO_RESPALDO_HISTORIAL" in limpiar_historial
+    assert 'FOCO_RESPALDO_HISTORIAL = "#historial-titulo"' in gestion
+    # Los tres diálogos con respaldo lo declaran explícitamente.
+    assert gestion.count("foco_respaldo=") == 3
 
 
 def test_dialogos_de_gestion_sobre_base_con_foco_y_movil() -> None:
@@ -1067,6 +1229,138 @@ def test_sidebar_estado_activo_compartido_en_claro_y_oscuro_sin_reglas_de_seccio
         assert variable in oscuro
 
 
+def _estilo_titulo_aplicacion(
+    funcion: str, llamada: str
+) -> tuple[ast.Call, dict[str, str]]:
+    """Localiza la llamada que pinta `branding.TITULO_APLICACION` y su `style`."""
+    fuente = ARCHIVO_LAYOUT.read_text(encoding="utf-8")
+    arbol = ast.parse(fuente)
+    for nodo in arbol.body:
+        if not (isinstance(nodo, ast.FunctionDef) and nodo.name == funcion):
+            continue
+        for sub in ast.walk(nodo):
+            if not isinstance(sub, ast.Call):
+                continue
+            partes: list[str] = []
+            actual: ast.AST = sub.func
+            while isinstance(actual, ast.Attribute):
+                partes.insert(0, actual.attr)
+                actual = actual.value
+            if isinstance(actual, ast.Name):
+                partes.insert(0, actual.id)
+            if ".".join(partes) != llamada or not sub.args:
+                continue
+            primer_argumento = sub.args[0]
+            if not (
+                isinstance(primer_argumento, ast.Attribute)
+                and primer_argumento.attr == "TITULO_APLICACION"
+            ):
+                continue
+            estilo_nodo = next(
+                (kw.value for kw in sub.keywords if kw.arg == "style"), None
+            )
+            assert isinstance(estilo_nodo, ast.Dict), (
+                f"{funcion}: {llamada} debe declarar el estilo como diccionario literal"
+            )
+            estilo: dict[str, str] = {}
+            for clave, valor in zip(estilo_nodo.keys, estilo_nodo.values):
+                if not (
+                    isinstance(clave, ast.Constant) and isinstance(clave.value, str)
+                ):
+                    continue
+                if isinstance(valor, ast.Constant) and isinstance(valor.value, str):
+                    estilo[clave.value] = valor.value
+                elif isinstance(valor, ast.Name):
+                    estilo[clave.value] = valor.id
+            return sub, estilo
+    raise AssertionError(
+        f"No se encontró {llamada} con branding.TITULO_APLICACION en {funcion}"
+    )
+
+
+def test_titulo_aplicacion_con_tratamiento_de_titulo_principal_en_sidebar_y_drawer() -> None:
+    """T5/RF-5, RF-6, RF-7: título en una pieza con nivel 1 en barra lateral y drawer."""
+    fuente = ARCHIVO_LAYOUT.read_text(encoding="utf-8")
+    esperado = {
+        "font_size": "var(--tema-texto-nivel-1, 22px)",
+        "font_weight": "var(--tema-peso-semi, 600)",
+        "letter_spacing": "-0.02em",
+        "line_height": "1.2",
+        "color": "_TEMA_TEXTO_PRINCIPAL",
+    }
+    for funcion, llamada in (
+        ("barra_lateral", "rx.el.p"),
+        ("drawer_movil", "rx.drawer.title"),
+    ):
+        llamada_nodo, estilo = _estilo_titulo_aplicacion(funcion, llamada)
+        assert len(llamada_nodo.args) == 1, (
+            f"{funcion}/{llamada}: el título debe mostrarse en una sola pieza"
+        )
+        for propiedad, valor in esperado.items():
+            assert estilo.get(propiedad) == valor, (
+                f"{funcion}/{llamada}: {propiedad} debe ser {valor!r}, "
+                f"no {estilo.get(propiedad)!r}"
+            )
+        assert estilo.get("min_width") == "0"
+        assert estilo.get("overflow_wrap") == "anywhere"
+        for propiedad_preservada in ("margin", "padding"):
+            assert propiedad_preservada in estilo, (
+                f"{funcion}/{llamada}: se pierde {propiedad_preservada!r}"
+            )
+        # El tratamiento de título principal no añade colores ni tokens nuevos.
+        assert "acento" not in estilo["color"] and "fondo" not in estilo["color"]
+    # El título sigue siendo el texto de marca y no se añade a la barra superior móvil.
+    assert "branding.TITULO_APLICACION" in fuente
+    assert "TITULO_APLICACION" not in fuente.split(
+        "def barra_superior_movil(", 1
+    )[1].split("\ndef ", 1)[0]
+    assert fuente.count("TITULO_APLICACION") == 2
+    # La barra lateral mantiene su ancho y el resto de la estructura intacta.
+    assert 'ANCHO_SIDEBAR = "15rem"' in fuente
+    assert '"width": ANCHO_SIDEBAR' in fuente
+    sidebar = fuente.split("def barra_lateral(", 1)[1].split("\ndef ", 1)[0]
+    drawer = fuente.split("def drawer_movil(", 1)[1].split("\ndef ", 1)[0]
+    for bloque in (sidebar, drawer):
+        assert "_contenedor_logos(" in bloque
+        assert "navegacion_secciones(" in bloque
+        assert "SUBTITULO_INSTITUCIONAL" in bloque
+        assert "perfil_responsable(" in bloque
+        assert "boton_tema(" in bloque
+    assert "rx.drawer.title(" in drawer
+    assert "rx.drawer.description(" in drawer
+
+
+def test_titulo_seccion_acepta_id_elemento_sin_cambiar_su_llamada_por_defecto() -> None:
+    """T5/RF-15: `titulo_seccion` admite `id_elemento` opcional para el foco."""
+    import inspect
+
+    from inventario_ibe.components.layout import titulo_seccion
+
+    parametros = inspect.signature(titulo_seccion).parameters
+    assert list(parametros) == ["texto", "id_elemento"]
+    assert parametros["id_elemento"].kind is inspect.Parameter.KEYWORD_ONLY
+    assert parametros["id_elemento"].default is None
+
+    sin_id = titulo_seccion("Historial de Cambios").render()
+    assert sin_id.get("name") == '"h1"'
+    props_sin_id = [str(prop) for prop in sin_id.get("props", []) or []]
+    assert not any(
+        prop.startswith(("id:", '"id"')) for prop in props_sin_id
+    ), f"Sin id_elemento no debe aparecer id: {props_sin_id}"
+
+    con_id = titulo_seccion(
+        "Historial de Cambios", id_elemento="historial-titulo"
+    ).render()
+    assert con_id.get("name") == '"h1"'
+    props_con_id = [str(prop) for prop in con_id.get("props", []) or []]
+    assert any(
+        "historial-titulo" in prop and "id" in prop for prop in props_con_id
+    ), f"Falta el id del título: {props_con_id}"
+    assert any(
+        "tabindex" in prop.lower() and "-1" in prop for prop in props_con_id
+    ), f"El título con id debe poder recibir foco (RF-15): {props_con_id}"
+
+
 def test_layout_propaga_callbacks_de_responsable_en_ambas_instancias() -> None:
     """T7/RF-27: los callbacks de renombrar/eliminar llegan al popover en sidebar y drawer."""
     fuente = ARCHIVO_LAYOUT.read_text(encoding="utf-8")
@@ -1251,3 +1545,211 @@ def test_paginas_y_consulta_se_construyen_sin_errores() -> None:
         componente = modulo.contenido()
         assert componente is not None
     assert pagina_consulta.consulta() is not None
+
+
+def test_pagina_historial_boton_limpiar_estado_anuncio_y_titulo_con_id() -> None:
+    """T7/RF-8, RF-9, RF-14, RF-15, RNF-3, RNF-4: barra, estado y título con id."""
+    fuente = PAGINA_HISTORIAL.read_text(encoding="utf-8")
+
+    barra = fuente.split("def _barra_acciones(", 1)[1].split("\ndef ", 1)[0]
+    for fragmento in (
+        "Exportar .xlsx",
+        '"download"',
+        '"trash-2"',
+        '"Limpiar historial"',
+        "Limpiar historial de cambios",
+        "boton-limpiar-historial",
+        "on_click=EstadoConsulta.abrir_limpieza_historial",
+        "disabled=~EstadoConsulta.puede_limpiar_historial",
+        "class_name=\"filtro-boton\"",
+    ):
+        assert fragmento in barra, f"Falta {fragmento!r} en _barra_acciones"
+    # El botón nuevo es secundario (sin acento ni tratamiento primario).
+    assert "_TEMA_SUPERFICIE" in barra
+    assert "_TEMA_BORDE_FUERTE" in barra
+    assert "_TEMA_ACENTO" not in barra
+    assert "primario=True" not in barra
+    # No hay otros controles de modificación en la barra del historial.
+    assert "+ Nuevo" not in barra
+    assert '"Nuevo"' not in barra
+    assert "Editar" not in barra
+    assert "Eliminar" not in barra
+    # El icono trash-2 es decorativo y va oculto a lectores de pantalla.
+    tras_icono = barra.split('"trash-2"', 1)[1]
+    antes_texto = tras_icono.split('"Limpiar historial"', 1)[0]
+    assert 'custom_attrs={"aria-hidden": "true"}' in antes_texto
+
+    vista = fuente.split("def _vista_historial(", 1)[1].split("\ndef ", 1)[0]
+    assert 'titulo_seccion("Historial de Cambios", id_elemento="historial-titulo")' in vista
+    for fragmento in (
+        "EstadoConsulta.historial_anuncio",
+        'EstadoConsulta.historial_anuncio != ""',
+        'role="status"',
+        'aria-live',
+        '"polite"',
+        "rx.cond(",
+        "rx.fragment()",
+    ):
+        assert fragmento in vista, f"Falta {fragmento!r} en _vista_historial"
+    # La región de estado queda fuera de la tabla y antes de ella.
+    assert vista.index("EstadoConsulta.historial_anuncio") < vista.index("historial(")
+
+    # El esqueleto de carga vigente no cambia y no muestra el botón real.
+    contenido = fuente.split("def contenido(", 1)[1]
+    assert "esqueleto_historial()" in contenido
+    assert "_vista_historial()" in contenido
+    assert "boton-limpiar-historial" not in contenido
+
+
+def test_dialogo_limpiar_historial_textos_accesibles_y_foco() -> None:
+    """T7/RF-10, RF-11, RNF-4, RNF-5: diálogo de limpieza sobre la base común."""
+    import inspect
+
+    from inventario_ibe.components import dialogos_gestion as modulo_dialogos
+
+    parametros = inspect.signature(modulo_dialogos.dialogo_limpiar_historial).parameters
+    assert list(parametros) == [
+        "abierto",
+        "mensaje",
+        "aviso",
+        "on_confirmar",
+        "on_cancelar",
+        "error",
+    ]
+    assert parametros["error"].kind is inspect.Parameter.KEYWORD_ONLY
+    assert parametros["error"].default is None
+
+    assert modulo_dialogos.TITULO_LIMPIAR_HISTORIAL == (
+        "Limpiar el historial de cambios"
+    )
+    assert modulo_dialogos.TEXTO_LIMPIAR_HISTORIAL == "Limpiar historial"
+    assert modulo_dialogos.ETIQUETA_CONFIRMAR_LIMPIEZA == (
+        "Limpiar historial (confirmar)"
+    )
+    assert modulo_dialogos.ETIQUETA_CANCELAR_LIMPIEZA == (
+        "Cancelar limpieza del historial"
+    )
+    assert modulo_dialogos.FOCO_RESPALDO_HISTORIAL == "#historial-titulo"
+    # Los nombres accesibles son distintos del texto visible y entre sí.
+    assert (
+        modulo_dialogos.ETIQUETA_CONFIRMAR_LIMPIEZA
+        != modulo_dialogos.TEXTO_LIMPIAR_HISTORIAL
+    )
+    assert (
+        modulo_dialogos.ETIQUETA_CANCELAR_LIMPIEZA
+        != modulo_dialogos.TEXTO_CANCELAR
+    )
+
+    fuente = ARCHIVO_DIALOGOS_GESTION.read_text(encoding="utf-8")
+    bloque = fuente.split("def dialogo_limpiar_historial(", 1)[1]
+    for fragmento in (
+        "dialogo_confirmacion(",
+        "abierto=abierto",
+        "mensaje=mensaje",
+        "aviso",
+        "on_confirmar=on_confirmar",
+        "on_cancelar=on_cancelar",
+        "error=error",
+        "contenido=contenido",
+        "TITULO_LIMPIAR_HISTORIAL",
+        "TEXTO_LIMPIAR_HISTORIAL",
+        "ETIQUETA_CONFIRMAR_LIMPIEZA",
+        "ETIQUETA_CANCELAR_LIMPIEZA",
+        "foco_respaldo=FOCO_RESPALDO_HISTORIAL",
+        'role="alert"',
+    ):
+        assert fragmento in bloque, f"Falta {fragmento!r} en dialogo_limpiar_historial"
+    for fragmento in (
+        "irreversible",
+        "no se podrán recuperar",
+        "El inventario de reactivos y materiales bibliográficos no se modifica.",
+        "entrada nueva",
+        "responsable",
+        "número de entradas eliminadas",
+    ):
+        assert fragmento in fuente, f"Falta {fragmento!r} en dialogos_gestion.py"
+    # La advertencia de irreversibilidad aparece una sola vez en el diálogo.
+    assert bloque.count("_advertencia(TEXTO_IRREVERSIBLE_LIMPIEZA)") == 1
+    assert fuente.count("TEXTO_IRREVERSIBLE_LIMPIEZA") == 2
+    assert "mensaje=mensaje" in bloque
+    # No anida otro modal ni abre el popover de responsable.
+    assert "rx.alert_dialog.root" not in fuente
+    assert "rx.dialog.root" not in fuente
+    assert "popover" not in bloque.lower()
+
+
+def test_consulta_monta_dialogo_limpiar_historial_ligado_al_estado() -> None:
+    """T7/RF-10, RF-11, RF-16, RF-17: diálogo montado en la raíz de consulta."""
+    fuente = PAGINA_CONSULTA.read_text(encoding="utf-8")
+    cabecera = fuente.split("def consulta(", 1)[0]
+    assert "dialogo_limpiar_historial" in cabecera
+    cuerpo = fuente.split("def consulta(", 1)[1]
+    raiz = cuerpo[: cuerpo.index("return estructura_consulta(")]
+    assert "dialogo_limpiar_historial(" in raiz
+    llamada = raiz.split("dialogo_limpiar_historial(", 1)[1]
+    for fragmento in (
+        "EstadoConsulta.limpieza_historial_abierta",
+        "EstadoConsulta.limpieza_historial_mensaje",
+        "EstadoConsulta.aviso_responsable_modal",
+        "EstadoConsulta.confirmar_limpieza_historial",
+        "EstadoConsulta.cancelar_limpieza_historial",
+        "error=EstadoConsulta.limpieza_historial_error",
+    ):
+        assert fragmento in llamada, f"Falta {fragmento!r} en el diálogo de limpieza"
+    posiciones = [
+        llamada.index("EstadoConsulta.limpieza_historial_abierta"),
+        llamada.index("EstadoConsulta.limpieza_historial_mensaje"),
+        llamada.index("EstadoConsulta.aviso_responsable_modal"),
+        llamada.index("EstadoConsulta.confirmar_limpieza_historial"),
+        llamada.index("EstadoConsulta.cancelar_limpieza_historial"),
+        llamada.index("error=EstadoConsulta.limpieza_historial_error"),
+    ]
+    assert posiciones == sorted(posiciones)
+
+
+def test_historial_y_esqueleto_conservan_su_contrato_publico() -> None:
+    """T7: los componentes de tabla y esqueleto no ganan controles de limpieza."""
+    fuente_historial = (COMPONENTES / "historial.py").read_text(encoding="utf-8")
+    for prohibido in ("Limpiar historial", "trash-2", "boton-limpiar-historial"):
+        assert prohibido not in fuente_historial
+    funcion_historial = _funcion(COMPONENTES / "historial.py", "historial")
+    argumentos = {
+        arg.arg
+        for arg in (
+            list(funcion_historial.args.posonlyargs)
+            + list(funcion_historial.args.args)
+            + list(funcion_historial.args.kwonlyargs)
+        )
+    }
+    assert {
+        "filas",
+        "cargado",
+        "error",
+        "pagina",
+        "total_paginas",
+        "resumen",
+        "hay_anterior",
+        "hay_siguiente",
+        "on_anterior",
+        "on_siguiente",
+        "on_reintentar",
+    } <= argumentos
+
+    fuente_esqueleto = ARCHIVO_ESQUELETO.read_text(encoding="utf-8")
+    for prohibido in ("Limpiar historial", "trash-2", "boton-limpiar-historial"):
+        assert prohibido not in fuente_esqueleto
+    for nombre in ("esqueleto_inventario", "esqueleto_historial", "esqueleto_catalogos"):
+        funcion = _funcion(ARCHIVO_ESQUELETO, nombre)
+        assert not funcion.args.args
+        assert not funcion.args.kwonlyargs
+
+    # La página sigue pasando al componente de tabla su contrato vigente.
+    fuente_pagina = PAGINA_HISTORIAL.read_text(encoding="utf-8")
+    llamada = fuente_pagina.split("        historial(\n", 1)[1].split("        ),", 1)[0]
+    for fragmento in (
+        "EstadoConsulta.historial_filas_vista",
+        "on_anterior=EstadoConsulta.h_anterior",
+        "on_siguiente=EstadoConsulta.h_siguiente",
+        "on_reintentar=EstadoConsulta.reintentar_historial",
+    ):
+        assert fragmento in llamada, f"Falta {fragmento!r} en la llamada a historial()"

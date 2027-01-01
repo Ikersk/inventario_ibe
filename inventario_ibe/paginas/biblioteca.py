@@ -1,6 +1,6 @@
 """Sección «Biblioteca» (RF-1, RF-5, RF-9, RF-16 a RF-18, RF-21, RF-24, RF-26 a RF-42).
 
-Incluye la tarjeta «Total de Biblioteca» y una tarjeta dinámica por cada
+Incluye la tarjeta «Total» y una tarjeta dinámica por cada
 categoría presente en el inventario vigente, búsqueda en tiempo real con
 debounce, tabla paginada de 25 filas y ficha modal accesible. No muestra
 selector de ubicación ni interruptor de riesgo alto.
@@ -210,7 +210,7 @@ def _estado_error(mensaje: Any, on_reintentar: Any) -> rx.Component:
 
 
 def _kpi_biblioteca(kpi: Any) -> rx.Component:
-    """Tarjeta KPI de Biblioteca; solo «Total de Biblioteca» lleva icono (RF-3)."""
+    """Tarjeta KPI de Biblioteca; icono y nombre accesible por `es_total` (RF-1, RF-2, RF-4)."""
     def _tarjeta(icono: str | None) -> rx.Component:
         return tarjeta_kpi(
             kpi["etiqueta"],
@@ -218,13 +218,10 @@ def _kpi_biblioteca(kpi: Any) -> rx.Component:
             kpi["activa"],
             on_click=EstadoConsulta.aplicar_tarjeta_categoria(kpi["categoria"]),
             icono=icono,
+            etiqueta_accesible=kpi["etiqueta_accesible"],
         )
 
-    return rx.cond(
-        kpi["etiqueta"] == "Total de Biblioteca",
-        _tarjeta("book-open"),
-        _tarjeta(None),
-    )
+    return rx.cond(kpi["es_total"], _tarjeta("book-open"), _tarjeta(None))
 
 
 def _fila_kpis() -> rx.Component:

@@ -9,6 +9,7 @@ from __future__ import annotations
 import pytest
 
 from inventario_ibe.consulta.filtros import (
+    ETIQUETA_TOTAL,
     SECCION_CATALOGOS,
     AgregadosReactivos,
     FiltrosBiblioteca,
@@ -33,6 +34,7 @@ from inventario_ibe.consulta.filtros import (
     hay_filtros_activos_reactivos,
     ir_a_pagina_biblioteca,
     ir_a_pagina_reactivos,
+    nombre_accesible_tarjeta,
     opciones_ubicacion,
     ordenar_biblioteca,
     ordenar_reactivos,
@@ -436,7 +438,7 @@ def test_agregados_biblioteca_y_tarjetas_distinguen_categorias_con_y_sin_tilde()
     ]
     # «Ácidos» y «ácidos» son la misma clase; «Acidos» es otra distinta.
     assert agregados_biblioteca(libros) == [
-        ("Total de Biblioteca", 3),
+        ("Total", 3),
         ("Acidos", 1),
         ("Ácidos", 2),
     ]
@@ -697,7 +699,7 @@ def test_agregados_biblioteca_total_primero_y_categorias_dinamicas() -> None:
         _libro(8, "Bioquímica", categoria="Bioquímica"),
     ]
     assert agregados_biblioteca(libros) == [
-        ("Total de Biblioteca", 8),
+        ("Total", 8),
         ("Biología celular", 1),
         ("Bioquímica", 1),
         ("Fisiología y biofísica", 1),
@@ -714,13 +716,149 @@ def test_agregados_biblioteca_omite_categorias_nulas_y_vacias() -> None:
         _libro(4, "Con categoría", categoria="Genética"),
     ]
     assert agregados_biblioteca(libros) == [
-        ("Total de Biblioteca", 4),
+        ("Total", 4),
         ("Genética", 1),
     ]
 
 
 def test_agregados_biblioteca_vacia() -> None:
-    assert agregados_biblioteca([]) == [("Total de Biblioteca", 0)]
+    assert agregados_biblioteca([]) == [("Total", 0)]
+
+
+def test_etiqueta_total_visible_en_ambas_secciones() -> None:
+    # Constante única que rotula la tarjeta sin filtro de Reactivos (en estado) y
+    # de Biblioteca (en agregados_biblioteca).
+    assert ETIQUETA_TOTAL == "Total"
+    assert agregados_biblioteca([]) == [(ETIQUETA_TOTAL, 0)]
+    assert agregados_biblioteca([_libro(1, "A", categoria="Genética")]) == [
+        (ETIQUETA_TOTAL, 1),
+        ("Genética", 1),
+    ]
+
+
+def test_valor_real_total_es_filtro_activo_y_no_se_confunde_con_la_tarjeta_total() -> None:
+    reactivos = [
+        _reactivo(1, "Agua", zona="Total", ubicacion="Caja 1"),
+        _reactivo(2, "Ácido", zona="Estantes", ubicacion="Tramo 1"),
+    ]
+    assert agregados_reactivos(reactivos).zonas == (("Estantes", 1), ("Total", 1))
+    assert [
+        r["id"] for r in filtrar_reactivos(reactivos, FiltrosReactivos(zona="Total"))
+    ] == [1]
+    assert hay_filtros_activos_reactivos(FiltrosReactivos(zona="Total")) is True
+    # Pulsar la tarjeta «Total» (sin valor) quita el filtro, nunca filtra por «Total».
+    assert aplicar_tarjeta_zona(
+        FiltrosReactivos(zona="Total"), None
+    ) == FiltrosReactivos(zona=None, pagina=1)
+    assert hay_filtros_activos_reactivos(FiltrosReactivos(zona=None)) is False
+    # Pulsar la tarjeta real «Total» filtra por ese valor.
+    assert aplicar_tarjeta_zona(
+        FiltrosReactivos(), "Total"
+    ) == FiltrosReactivos(zona="Total", pagina=1)
+    # Se valida como cualquier valor real: si existe, se conserva.
+    nuevos_r, _ = validar_filtros_vigentes(
+        FiltrosReactivos(zona="Total", pagina=3),
+        FiltrosBiblioteca(),
+        reactivos,
+        [],
+    )
+    assert nuevos_r == FiltrosReactivos(zona="Total", pagina=3)
+
+    libros = [
+        _libro(1, "L1", categoria="Total"),
+        _libro(2, "L2", categoria="Química"),
+    ]
+    assert agregados_biblioteca(libros) == [("Total", 2), ("Química", 1), ("Total", 1)]
+    assert [
+        l["id"]
+        for l in filtrar_biblioteca(
+            libros, FiltrosBiblioteca(categoria="Total")
+        )
+    ] == [1]
+    assert hay_filtros_activos_biblioteca(FiltrosBiblioteca(categoria="Total")) is True
+    assert aplicar_tarjeta_categoria(
+        FiltrosBiblioteca(categoria="Total"), None
+    ) == FiltrosBiblioteca(categoria=None, pagina=1)
+    assert aplicar_tarjeta_categoria(
+        FiltrosBiblioteca(), "Total"
+    ) == FiltrosBiblioteca(categoria="Total", pagina=1)
+    _, nuevos_b = validar_filtros_vigentes(
+        FiltrosReactivos(),
+        FiltrosBiblioteca(categoria="Total", pagina=2),
+        [],
+        libros,
+    )
+    assert nuevos_b == FiltrosBiblioteca(categoria="Total", pagina=2)
+
+
+def test_total_de_reactivos_y_total_de_biblioteca_como_valores_de_texto_filtran() -> None:
+    reactivos = [_reactivo(1, "A", zona="Total de reactivos")]
+    assert [
+        r["id"]
+        for r in filtrar_reactivos(
+            reactivos, FiltrosReactivos(zona="Total de reactivos")
+        )
+    ] == [1]
+    assert hay_filtros_activos_reactivos(
+        FiltrosReactivos(zona="Total de reactivos")
+    ) is True
+    libros = [_libro(1, "L", categoria="Total de Biblioteca")]
+    assert [
+        l["id"]
+        for l in filtrar_biblioteca(
+            libros, FiltrosBiblioteca(categoria="Total de Biblioteca")
+        )
+    ] == [1]
+    assert hay_filtros_activos_biblioteca(
+        FiltrosBiblioteca(categoria="Total de Biblioteca")
+    ) is True
+
+    # Si existen en el inventario vigente, se conservan como cualquier valor.
+    nuevos_r, nuevos_b = validar_filtros_vigentes(
+        FiltrosReactivos(zona="Total de reactivos", pagina=2),
+        FiltrosBiblioteca(categoria="Total de Biblioteca", pagina=3),
+        reactivos,
+        libros,
+    )
+    assert nuevos_r == FiltrosReactivos(zona="Total de reactivos", pagina=2)
+    assert nuevos_b == FiltrosBiblioteca(categoria="Total de Biblioteca", pagina=3)
+
+    # Si no existen, se restablecen a sin filtro y página 1 como cualquier valor.
+    otros_r, otros_b = validar_filtros_vigentes(
+        FiltrosReactivos(zona="Total de reactivos", pagina=4),
+        FiltrosBiblioteca(categoria="Total de Biblioteca", pagina=5),
+        [_reactivo(1, "A", zona="Nevera")],
+        [_libro(1, "L", categoria="Genética")],
+    )
+    assert otros_r == FiltrosReactivos(zona=None, pagina=1)
+    assert otros_b == FiltrosBiblioteca(categoria=None, pagina=1)
+
+
+def test_nombre_accesible_tarjeta_total_y_valores_normales() -> None:
+    # Tarjeta «Total» sin filtro: usa el nombre del contenido visible.
+    assert nombre_accesible_tarjeta(True, None, "Total", 6) is None
+    # Zona o categoría normal: conserva su nombre accesible actual.
+    assert nombre_accesible_tarjeta(False, "Zona", "Estantes", 2) is None
+    assert nombre_accesible_tarjeta(False, "Categoría", "Genética", 1) is None
+    # Colisión con «Total» (con cualquier capitalización o espacios).
+    assert nombre_accesible_tarjeta(
+        False, "Zona", "Total", 4
+    ) == "Zona: Total, 4 reactivos"
+    assert nombre_accesible_tarjeta(
+        False, "Zona", " TOTAL ", 4
+    ) == "Zona:  TOTAL , 4 reactivos"
+    assert nombre_accesible_tarjeta(
+        False, "Categoría", "Total", 3
+    ) == "Categoría: Total, 3 materiales bibliográficos"
+    assert nombre_accesible_tarjeta(
+        False, "Zona", "total", 1
+    ) == "Zona: total, 1 reactivos"
+    # Sin conteo disponible («—») el nombre no inventa un número.
+    assert nombre_accesible_tarjeta(False, "Zona", "Total", None) == "Zona: Total"
+    assert (
+        nombre_accesible_tarjeta(False, "Categoría", "Total", None)
+        == "Categoría: Total"
+    )
 
 
 # --- Opciones de ubicación agrupadas y coherencia zona-ubicación (RF-13, RF-14)
@@ -1050,7 +1188,6 @@ def test_hay_filtros_activos_reactivos_criterio() -> None:
         FiltrosReactivos(busqueda="\t\n"),
         FiltrosReactivos(zona=None),
         FiltrosReactivos(zona="   "),
-        FiltrosReactivos(zona="Total de reactivos"),
         FiltrosReactivos(ubicacion=None),
         FiltrosReactivos(ubicacion="   "),
         FiltrosReactivos(ubicacion="Todas las ubicaciones"),
@@ -1062,6 +1199,8 @@ def test_hay_filtros_activos_reactivos_criterio() -> None:
         FiltrosReactivos(busqueda="agua"),
         FiltrosReactivos(busqueda=" a "),
         FiltrosReactivos(zona="Nevera"),
+        FiltrosReactivos(zona="Total"),
+        FiltrosReactivos(zona="Total de reactivos"),
         FiltrosReactivos(ubicacion="Nevera 1"),
         FiltrosReactivos(riesgo_alto=True),
         FiltrosReactivos(solo_stock_bajo=True),
@@ -1078,7 +1217,6 @@ def test_hay_filtros_activos_biblioteca_criterio() -> None:
         FiltrosBiblioteca(busqueda="\t\n"),
         FiltrosBiblioteca(categoria=None),
         FiltrosBiblioteca(categoria="   "),
-        FiltrosBiblioteca(categoria="Total de Biblioteca"),
     ):
         assert hay_filtros_activos_biblioteca(filtros) is False, filtros
 
@@ -1086,6 +1224,8 @@ def test_hay_filtros_activos_biblioteca_criterio() -> None:
         FiltrosBiblioteca(busqueda="biología"),
         FiltrosBiblioteca(busqueda=" b "),
         FiltrosBiblioteca(categoria="Genética"),
+        FiltrosBiblioteca(categoria="Total"),
+        FiltrosBiblioteca(categoria="Total de Biblioteca"),
     ):
         assert hay_filtros_activos_biblioteca(filtros) is True, filtros
 

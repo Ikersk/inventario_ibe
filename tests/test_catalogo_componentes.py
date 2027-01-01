@@ -381,7 +381,7 @@ def test_dialogo_eliminar_responsable_muestra_aviso_y_confirmacion() -> None:
 
 def test_dialogos_de_gestion_no_anidan_modal_propio() -> None:
     fuente = _fuente(ARCHIVO_DIALOGOS)
-    assert fuente.count("dialogo_confirmacion(") == 3
+    assert fuente.count("dialogo_confirmacion(") == 4
     assert "rx.alert_dialog.root" not in fuente
     assert "rx.dialog.root" not in fuente
     assert fuente.count("error=error") >= 3

@@ -12,15 +12,29 @@ from pathlib import Path
 
 from inventario_ibe.gestion import bitacora
 from inventario_ibe.gestion.bitacora import (
+    LIMPIEZA_CAMBIO,
+    LIMPIEZA_PROCEDER,
+    LIMPIEZA_VACIO,
+    MENSAJE_HISTORIAL_CAMBIO,
+    MENSAJE_HISTORIAL_VACIO,
+    NOMBRE_REGISTRO_LIMPIEZA,
+    TIPO_ACCION_LIMPIEZA,
+    TIPO_REGISTRO_LIMPIEZA,
     TIPOS_ACCION,
+    ResultadoLimpieza,
     datos_entrada_catalogo,
+    datos_entrada_limpieza,
+    evaluar_limpieza_historial,
     impacto_catalogo,
     impacto_creacion,
     impacto_descuento,
     impacto_edicion,
     impacto_eliminacion,
     impacto_importacion,
+    impacto_limpieza,
     instantanea,
+    mensaje_limpieza_historial,
+    puede_limpiar_historial,
 )
 from inventario_ibe.gestion.catalogos import definicion_catalogo
 
@@ -36,10 +50,106 @@ def test_tipos_de_accion_son_una_lista_cerrada_en_espanol() -> None:
         "descuento",
         "eliminación",
         "importación",
+        "limpieza de historial",
     )
     assert len(set(TIPOS_ACCION)) == len(TIPOS_ACCION)
     # No existe un tipo de acción para borrar valores de catálogo (RF-4, RF-7).
     assert all("eliminación de catálogo" != tipo for tipo in TIPOS_ACCION)
+    assert TIPOS_ACCION[-1] == TIPO_ACCION_LIMPIEZA == "limpieza de historial"
+
+
+def test_impacto_limpieza_usa_singular_y_plural_en_espanol() -> None:
+    assert impacto_limpieza(1) == "1 entrada eliminada del historial"
+    assert impacto_limpieza(2) == "2 entradas eliminadas del historial"
+    assert impacto_limpieza(5000) == "5000 entradas eliminadas del historial"
+    assert impacto_limpieza(0) == "0 entradas eliminadas del historial"
+
+
+def test_mensaje_limpieza_historial_usa_singular_y_plural() -> None:
+    assert mensaje_limpieza_historial(1) == (
+        "Se eliminará 1 entrada del historial."
+    )
+    assert mensaje_limpieza_historial(3) == (
+        "Se eliminarán 3 entradas del historial."
+    )
+    assert mensaje_limpieza_historial(5000) == (
+        "Se eliminarán 5000 entradas del historial."
+    )
+    assert mensaje_limpieza_historial(0) == (
+        "Se eliminarán 0 entradas del historial."
+    )
+    for total in (0, 1, 2, 5000):
+        assert "irreversible" not in mensaje_limpieza_historial(total).lower()
+
+
+def test_puede_limpiar_historial_exige_carga_y_entradas() -> None:
+    assert puede_limpiar_historial(True, 1) is True
+    assert puede_limpiar_historial(True, 3) is True
+    assert puede_limpiar_historial(True, 0) is False
+    assert puede_limpiar_historial(False, 3) is False
+    assert puede_limpiar_historial(False, 0) is False
+    assert puede_limpiar_historial(True, -2) is False
+
+
+def test_datos_entrada_limpieza_tiene_los_campos_de_rf_12() -> None:
+    assert TIPO_ACCION_LIMPIEZA == "limpieza de historial"
+    assert TIPO_REGISTRO_LIMPIEZA == "historial"
+    assert NOMBRE_REGISTRO_LIMPIEZA == "Todas las entradas"
+
+    assert datos_entrada_limpieza(1) == {
+        "tipo_accion": "limpieza de historial",
+        "tipo_registro": "historial",
+        "nombre_registro": "Todas las entradas",
+        "impacto": "1 entrada eliminada del historial",
+    }
+    assert datos_entrada_limpieza(12) == {
+        "tipo_accion": "limpieza de historial",
+        "tipo_registro": "historial",
+        "nombre_registro": "Todas las entradas",
+        "impacto": "12 entradas eliminadas del historial",
+    }
+
+
+def test_evaluar_limpieza_historial_vacio_y_negativo_es_vacio() -> None:
+    assert MENSAJE_HISTORIAL_VACIO == "El historial ya está vacío."
+
+    for total in (0, -1):
+        resultado = evaluar_limpieza_historial(total, 3)
+        assert isinstance(resultado, ResultadoLimpieza)
+        assert resultado.estado == LIMPIEZA_VACIO
+        assert resultado.total_actual == 0
+        assert resultado.total_eliminado is None
+        assert resultado.mensaje == MENSAJE_HISTORIAL_VACIO
+
+
+def test_evaluar_limpieza_historial_procede_sin_conteo_esperado_o_coincidente() -> None:
+    sin_esperado = evaluar_limpieza_historial(5, None)
+    assert sin_esperado == ResultadoLimpieza(
+        estado=LIMPIEZA_PROCEDER,
+        total_actual=5,
+        total_eliminado=5,
+        mensaje=None,
+    )
+
+    coincidente = evaluar_limpieza_historial(5, 5)
+    assert coincidente == ResultadoLimpieza(
+        estado=LIMPIEZA_PROCEDER,
+        total_actual=5,
+        total_eliminado=5,
+        mensaje=None,
+    )
+
+
+def test_evaluar_limpieza_historial_detecta_cambio_de_conteo() -> None:
+    assert MENSAJE_HISTORIAL_CAMBIO == "El historial cambió. Vuelve a intentarlo."
+
+    resultado = evaluar_limpieza_historial(7, 5)
+    assert resultado == ResultadoLimpieza(
+        estado=LIMPIEZA_CAMBIO,
+        total_actual=7,
+        total_eliminado=None,
+        mensaje=MENSAJE_HISTORIAL_CAMBIO,
+    )
 
 
 def test_impacto_catalogo_incluye_grafias_y_entidad_singular_o_plural() -> None:

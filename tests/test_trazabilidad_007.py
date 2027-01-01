@@ -529,10 +529,13 @@ MATRIZ: dict[str, dict[str, tuple[object, ...]]] = {
             "test_hay_filtros_activos_reactivos_criterio",
             "test_hay_filtros_activos_biblioteca_criterio",
             "test_restablecer_y_estado_inicial",
+            "test_etiqueta_total_visible_en_ambas_secciones",
+            "test_valor_real_total_es_filtro_activo_y_no_se_confunde_con_la_tarjeta_total",
         )
         + _p(
             "test_estado_catalogos.py",
             "test_estado_catalogos_hay_filtros",
+            "test_estado_catalogos_kpi_total_y_zona_categoria_reales",
         )
         + _p(
             "test_pulido_interfaz.py",
@@ -623,6 +626,11 @@ MATRIZ: dict[str, dict[str, tuple[object, ...]]] = {
         + _p(
             "test_escritura.py",
             "test_buscar_responsable_devuelve_grafia_vigente_o_none",
+        )
+        + _p(
+            "test_estado_limpieza_historial.py",
+            "test_estado_limpieza_historial_apertura_y_responsable",
+            "test_estado_limpieza_historial_confirma_y_refleja_otras_sesiones",
         ),
         "evidencias": (),
     },
@@ -693,6 +701,11 @@ MATRIZ: dict[str, dict[str, tuple[object, ...]]] = {
         + _p(
             "test_migracion.py",
             "test_esquema_007_no_anade_tablas_ni_columnas",
+        )
+        + _p(
+            "test_estado_limpieza_historial.py",
+            "test_estado_define_campos_derivados_y_eventos_de_limpieza_historial",
+            "test_estado_limpieza_historial_apertura_y_responsable",
         )
         + _p(
             "test_trazabilidad_007.py",

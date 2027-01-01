@@ -212,8 +212,20 @@ def _contenedor_logos(
     )
 
 
-def titulo_seccion(texto: str) -> rx.Component:
-    """Cabecera de la sección activa con su título en español (RNF-5)."""
+def titulo_seccion(
+    texto: str, *, id_elemento: str | None = None
+) -> rx.Component:
+    """Cabecera de la sección activa con su título en español (RNF-5).
+
+    `id_elemento` opcional fija el `id` del `h1` para usarlo como destino de
+    foco (por ejemplo, al volver de un diálogo cuando el control que lo abrió
+    quedó deshabilitado).
+    """
+    propiedades: dict[str, Any] = {}
+    if id_elemento is not None:
+        propiedades["id"] = id_elemento
+        # Permite que el título reciba el foco por programa (RF-15 de la spec 008).
+        propiedades["tab_index"] = -1
     return rx.el.h1(
         texto,
         style={
@@ -226,6 +238,7 @@ def titulo_seccion(texto: str) -> rx.Component:
             "min_width": "0",
             "overflow_wrap": "anywhere",
         },
+        **propiedades,
     )
 
 
@@ -376,9 +389,10 @@ def barra_lateral(
                 "margin": "0",
                 "padding": "0 var(--tema-espaciado-16, 16px) var(--tema-espaciado-12, 12px)",
                 "color": _TEMA_TEXTO_PRINCIPAL,
-                "font_size": "var(--tema-texto-nivel-3, 14px)",
-                "font_weight": "var(--tema-peso-medio, 500)",
-                "line_height": "1.25",
+                "font_size": "var(--tema-texto-nivel-1, 22px)",
+                "font_weight": "var(--tema-peso-semi, 600)",
+                "letter_spacing": "-0.02em",
+                "line_height": "1.2",
                 "min_width": "0",
                 "overflow_wrap": "anywhere",
             },
@@ -600,9 +614,10 @@ def drawer_movil(
                 "margin": "0",
                 "padding": "0 0 var(--tema-espaciado-8, 8px)",
                 "color": _TEMA_TEXTO_PRINCIPAL,
-                "font_size": "var(--tema-texto-nivel-3, 14px)",
-                "font_weight": "var(--tema-peso-medio, 500)",
-                "line_height": "1.25",
+                "font_size": "var(--tema-texto-nivel-1, 22px)",
+                "font_weight": "var(--tema-peso-semi, 600)",
+                "letter_spacing": "-0.02em",
+                "line_height": "1.2",
                 "min_width": "0",
                 "overflow_wrap": "anywhere",
             },

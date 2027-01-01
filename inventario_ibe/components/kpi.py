@@ -71,6 +71,7 @@ def tarjeta_kpi(
     *,
     on_click: Any,
     icono: str | None = None,
+    etiqueta_accesible: Any = None,
 ) -> rx.Component:
     """Tarjeta KPI clicable con estado activo visual y accesible (RF-1, RF-4).
 
@@ -81,6 +82,8 @@ def tarjeta_kpi(
         on_click: Evento de clic que aplica el filtro correspondiente.
         icono: Nombre de icono Lucide opcional, decorativo (no lo anuncia el
             lector de pantalla).
+        etiqueta_accesible: Nombre accesible opcional de la tarjeta; si es
+            `None` se usa el del contenido visible.
     """
     estilo = {
         "display": "flex",
@@ -122,6 +125,12 @@ def tarjeta_kpi(
         )
     )
 
+    atributos: dict[str, Any] = {
+        "aria-pressed": _elegir(activa, "true", "false"),
+    }
+    if etiqueta_accesible is not None:
+        atributos["aria-label"] = etiqueta_accesible
+
     return rx.el.button(
         rx.el.span(
             *etiqueta_hijos,
@@ -146,8 +155,6 @@ def tarjeta_kpi(
         type="button",
         class_name="kpi-tarjeta",
         on_click=on_click,
-        custom_attrs={
-            "aria-pressed": _elegir(activa, "true", "false"),
-        },
+        custom_attrs=atributos,
         style=estilo,
     )

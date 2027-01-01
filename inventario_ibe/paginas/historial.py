@@ -1,9 +1,9 @@
 """Sección «Historial de Cambios» (RF-7, RF-8).
 
 Muestra la bitácora de la base de datos paginada de 25 en 25, de la más
-reciente a la más antigua, sin acciones de modificación ni requisito de
-responsable activo. La lectura y el estado viven en `EstadoConsulta`; la
-presentación en `components/historial.py`.
+reciente a la más antigua. La barra de acciones ofrece «Exportar .xlsx» y la
+limpieza confirmada del historial (RF-8, RF-9); la lectura y el estado viven en
+`EstadoConsulta` y la presentación de la tabla en `components/historial.py`.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ _TEMA_ERROR_TEXTO = "var(--tema-estado-error-texto, #7F1D1D)"
 
 
 def _barra_acciones() -> rx.Component:
-    """Barra de acciones del historial con «Exportar .xlsx» secundario (RF-2, RF-3)."""
+    """Barra de acciones del historial con exportación y limpieza secundarias (RF-8)."""
     return rx.el.div(
         rx.el.button(
             rx.icon(
@@ -41,6 +41,40 @@ def _barra_acciones() -> rx.Component:
             type="button",
             class_name="filtro-boton",
             on_click=EstadoConsulta.exportar_historial,
+            style={
+                "display": "inline-flex",
+                "align_items": "center",
+                "justify_content": "center",
+                "gap": "var(--tema-espaciado-8, 8px)",
+                "min_height": "var(--tema-altura-control-escritorio, 36px)",
+                "min_width": "2.75rem",
+                "padding": "var(--tema-espaciado-8, 8px) var(--tema-espaciado-16, 16px)",
+                "border": f"1px solid {_TEMA_BORDE_FUERTE}",
+                "border_radius": "var(--tema-radio-control, 6px)",
+                "box_sizing": "border-box",
+                "background_color": _TEMA_SUPERFICIE,
+                "color": _TEMA_TEXTO_PRINCIPAL,
+                "font_family": "inherit",
+                "font_size": "var(--tema-texto-nivel-3, 14px)",
+                "font_weight": "var(--tema-peso-medio, 500)",
+                "cursor": "pointer",
+            },
+        ),
+        rx.el.button(
+            rx.icon(
+                "trash-2",
+                size=16,
+                stroke_width=2,
+                custom_attrs={"aria-hidden": "true"},
+                style={"flex_shrink": 0},
+            ),
+            "Limpiar historial",
+            id="boton-limpiar-historial",
+            type="button",
+            class_name="filtro-boton",
+            on_click=EstadoConsulta.abrir_limpieza_historial,
+            disabled=~EstadoConsulta.puede_limpiar_historial,
+            custom_attrs={"aria-label": "Limpiar historial de cambios"},
             style={
                 "display": "inline-flex",
                 "align_items": "center",
@@ -93,10 +127,27 @@ def _barra_acciones() -> rx.Component:
 
 
 def _vista_historial() -> rx.Component:
-    """Título, acciones y lista real del historial."""
+    """Título, acciones, anuncio y lista real del historial."""
     return rx.fragment(
-        titulo_seccion("Historial de Cambios"),
+        titulo_seccion("Historial de Cambios", id_elemento="historial-titulo"),
         _barra_acciones(),
+        rx.cond(
+            EstadoConsulta.historial_anuncio != "",
+            rx.el.p(
+                EstadoConsulta.historial_anuncio,
+                role="status",
+                custom_attrs={"aria-live": "polite"},
+                style={
+                    "margin": "0 0 var(--tema-espaciado-12, 12px)",
+                    "color": _TEMA_TEXTO_PRINCIPAL,
+                    "font_size": "var(--tema-texto-nivel-3, 14px)",
+                    "font_weight": "var(--tema-peso-medio, 500)",
+                    "min_width": "0",
+                    "overflow_wrap": "anywhere",
+                },
+            ),
+            rx.fragment(),
+        ),
         historial(
             EstadoConsulta.historial_filas_vista,
             cargado=EstadoConsulta.historial_cargado,

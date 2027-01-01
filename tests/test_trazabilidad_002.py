@@ -107,6 +107,8 @@ MATRIZ: dict[str, dict[str, tuple[object, ...]]] = {
             "test_agregados_reactivos_solo_incluye_zonas_presentes",
             "test_agregados_reactivos_orden_canonico_zonas_nuevas_y_tildes",
             "test_agregados_reactivos_no_dependen_de_filtros",
+            "test_etiqueta_total_visible_en_ambas_secciones",
+            "test_nombre_accesible_tarjeta_total_y_valores_normales",
         ),
         "evidencias": ("E-UI-01",),
     },
@@ -154,6 +156,8 @@ MATRIZ: dict[str, dict[str, tuple[object, ...]]] = {
             "test_agregados_biblioteca_total_primero_y_categorias_dinamicas",
             "test_agregados_biblioteca_omite_categorias_nulas_y_vacias",
             "test_agregados_biblioteca_vacia",
+            "test_etiqueta_total_visible_en_ambas_secciones",
+            "test_nombre_accesible_tarjeta_total_y_valores_normales",
         ),
         "evidencias": ("E-UI-01",),
     },
@@ -238,6 +242,8 @@ MATRIZ: dict[str, dict[str, tuple[object, ...]]] = {
             "test_seleccionar_ubicacion_activa_zona_y_todas_no_la_cambia",
             "test_hay_filtros_activos_reactivos_criterio",
             "test_hay_filtros_activos_biblioteca_criterio",
+            "test_valor_real_total_es_filtro_activo_y_no_se_confunde_con_la_tarjeta_total",
+            "test_etiqueta_total_visible_en_ambas_secciones",
         )
         + _p(
             "test_estado_catalogos.py",

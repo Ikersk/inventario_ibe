@@ -81,10 +81,15 @@ assert len(consulta.biblioteca_datos) == 1
 assert consulta.total_reactivos == 1
 assert consulta.total_biblioteca == 1
 assert [kpi["etiqueta"] for kpi in consulta.kpis_reactivos] == [
-    "Total de reactivos",
+    "Total",
     "Estantes",
 ]
 assert [kpi["conteo"] for kpi in consulta.kpis_reactivos] == [1, 1]
+assert [kpi["es_total"] for kpi in consulta.kpis_reactivos] == [True, False]
+assert [kpi["etiqueta_accesible"] for kpi in consulta.kpis_reactivos] == [
+    None,
+    None,
+]
 assert consulta.catalogos_cargado is True
 assert consulta.catalogos_error is None
 vista_zonas = next(
@@ -117,11 +122,12 @@ assert len(consulta.biblioteca_datos) == 0
 assert consulta.total_reactivos == 2
 assert consulta.total_biblioteca == 0
 assert [kpi["etiqueta"] for kpi in consulta.kpis_reactivos] == [
-    "Total de reactivos",
+    "Total",
     "Nevera",
     "Mesón 3 central",
 ]
 assert [kpi["conteo"] for kpi in consulta.kpis_reactivos] == [2, 1, 1]
+assert [kpi["es_total"] for kpi in consulta.kpis_reactivos] == [True, False, False]
 vista_zonas = next(
     catalogo["valores"]
     for catalogo in consulta.catalogos_vista

@@ -41,8 +41,8 @@ SECCION_BIBLIOTECA = "biblioteca"
 SECCION_HISTORIAL = "historial"
 SECCION_CATALOGOS = "catalogos"
 
-TOTAL_REACTIVOS = "Total de reactivos"
-TOTAL_BIBLIOTECA = "Total de Biblioteca"
+#: Rótulo visible de la tarjeta KPI sin filtro en ambas secciones.
+ETIQUETA_TOTAL = "Total"
 TAMANO_PAGINA = 25
 
 #: Texto visible de la opción sin filtro de ubicación (RF-26 de la spec 007).
@@ -308,19 +308,50 @@ def agregados_reactivos(
 def agregados_biblioteca(
     libros: Iterable[dict[str, object]],
 ) -> list[tuple[str, int]]:
-    """Total de Biblioteca y conteo por categoría presente no nula (RF-16, RF-18).
+    """Entrada «Total» y conteo por categoría presente no nula (RF-16, RF-18).
 
-    Las categorías se agrupan por identidad de catálogo (tildes significativas),
-    con la grafía representativa más frecuente y el conteo sumado de todas sus
-    variantes, igual que en «Catálogos».
+    La primera entrada (posición 0) es siempre la tarjeta sin filtro, rotulada
+    con `ETIQUETA_TOTAL`; no es un valor de catálogo. Las categorías se agrupan
+    por identidad de catálogo (tildes significativas), con la grafía
+    representativa más frecuente y el conteo sumado de todas sus variantes,
+    igual que en «Catálogos».
     """
     lista = list(libros)
     definicion = definicion_catalogo("categoria_biblioteca")
     assert definicion is not None
     valores = valores_catalogo(lista, definicion)
-    return [(TOTAL_BIBLIOTECA, len(lista))] + [
+    return [(ETIQUETA_TOTAL, len(lista))] + [
         (valor.representativa, valor.total) for valor in valores
     ]
+
+
+def nombre_accesible_tarjeta(
+    es_total: bool,
+    tipo_valor: str | None,
+    etiqueta: str,
+    conteo: int | None,
+) -> str | None:
+    """Nombre accesible de una tarjeta KPI solo cuando colisiona con «Total».
+
+    La tarjeta sin filtro y las tarjetas de zona o categoría cuyo texto no
+    coincide con «Total» (sin distinguir capitalización ni espacios) usan el
+    nombre de su contenido visible y devuelven `None`. Si una zona o categoría
+    real se llama «Total», devuelve un nombre que incluye su tipo de valor, su
+    texto visible y su conteo, distinto del de la tarjeta sin filtro (RF-4).
+    """
+    if es_total:
+        return None
+    if clave_valor_catalogo(etiqueta) != "total":
+        return None
+    if tipo_valor == "Zona":
+        base, unidad = f"Zona: {etiqueta}", "reactivos"
+    elif tipo_valor == "Categoría":
+        base, unidad = f"Categoría: {etiqueta}", "materiales bibliográficos"
+    else:
+        return None
+    if conteo is None:
+        return base
+    return f"{base}, {conteo} {unidad}"
 
 
 def _campo_reactivo(reactivo: object, campo: str) -> object:
@@ -585,13 +616,15 @@ def _hay_filtro_valor(valor: str | None, sin_filtro: str | None = None) -> bool:
 def hay_filtros_activos_reactivos(filtros: FiltrosReactivos) -> bool:
     """Indica si Reactivos tiene al menos un filtro activo (Definición «Filtro activo», RF-26).
 
-    Una búsqueda sin caracteres no blancos, la tarjeta «Total de reactivos»,
-    «Todas las ubicaciones» y los interruptores apagados no cuentan. Con
-    inventario vacío y filtros iniciales devuelve `False`.
+    «Sin filtro» es solo la ausencia de valor (o en blanco): cualquier texto no
+    vacío en la zona, incluidos «Total», «Total de reactivos» y sus variantes,
+    es un valor de catálogo y cuenta como filtro activo. Una búsqueda sin
+    caracteres no blancos, «Todas las ubicaciones» y los interruptores apagados
+    no cuentan. Con inventario vacío y filtros iniciales devuelve `False`.
     """
     return (
         _hay_texto_no_blanco(filtros.busqueda)
-        or _hay_filtro_valor(filtros.zona, TOTAL_REACTIVOS)
+        or _hay_filtro_valor(filtros.zona)
         or _hay_filtro_valor(filtros.ubicacion, TODAS_LAS_UBICACIONES)
         or bool(filtros.riesgo_alto)
         or bool(filtros.solo_stock_bajo)
@@ -601,11 +634,14 @@ def hay_filtros_activos_reactivos(filtros: FiltrosReactivos) -> bool:
 def hay_filtros_activos_biblioteca(filtros: FiltrosBiblioteca) -> bool:
     """Indica si Biblioteca tiene al menos un filtro activo (Definición «Filtro activo», RF-26).
 
-    Una búsqueda sin caracteres no blancos y la tarjeta «Total de Biblioteca» no
-    cuentan. Con inventario vacío y filtros iniciales devuelve `False`.
+    «Sin filtro» es solo la ausencia de valor (o en blanco): cualquier texto no
+    vacío en la categoría, incluidos «Total», «Total de Biblioteca» y sus
+    variantes, es un valor de catálogo y cuenta como filtro activo. Una búsqueda
+    sin caracteres no blancos no cuenta. Con inventario vacío y filtros
+    iniciales devuelve `False`.
     """
     return _hay_texto_no_blanco(filtros.busqueda) or _hay_filtro_valor(
-        filtros.categoria, TOTAL_BIBLIOTECA
+        filtros.categoria
     )
 
 
@@ -650,8 +686,7 @@ def validar_filtros_vigentes(
             is not None
         }
         zona_clave = _clave_filtro(filtros_r.zona)
-        zona_es_total = zona_clave == _clave_filtro(TOTAL_REACTIVOS)
-        zona_efectiva = None if zona_es_total else zona_clave
+        zona_efectiva = zona_clave
         ubicacion_clave = _clave_filtro(filtros_r.ubicacion)
         ubicacion_es_todas = ubicacion_clave == _clave_filtro(
             TODAS_LAS_UBICACIONES
@@ -697,10 +732,8 @@ def validar_filtros_vigentes(
             is not None
         }
         categoria_clave = _clave_filtro(filtros_b.categoria)
-        categoria_es_total = categoria_clave == _clave_filtro(TOTAL_BIBLIOTECA)
         if (
             categoria_clave is not None
-            and not categoria_es_total
             and categoria_clave not in categorias
         ):
             nuevos_b = replace(filtros_b, categoria=None, pagina=1)

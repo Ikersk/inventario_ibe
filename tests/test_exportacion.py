@@ -8,18 +8,22 @@ from __future__ import annotations
 
 import ast
 import inspect
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
 from openpyxl import load_workbook
+from sqlalchemy import select
 
+from inventario_ibe import escritura
 from inventario_ibe.consulta.formato import (
     bloques_detalle_reactivo,
     formatear_concentracion,
     formatear_stock,
 )
+from inventario_ibe.db import crear_motor, fabrica_sesiones, init_db
 from inventario_ibe.gestion import exportacion
+from inventario_ibe.gestion.bitacora import LIMPIEZA_PROCEDER
 from inventario_ibe.gestion.exportacion import (
     ALIAS_COLUMNAS_BIBLIOTECA,
     ALIAS_COLUMNAS_REACTIVOS,
@@ -31,6 +35,7 @@ from inventario_ibe.gestion.exportacion import (
     limpiar_temporales,
     ruta_exportacion_nueva,
 )
+from inventario_ibe.models import HistorialCambio
 
 MOMENTO = datetime(2026, 1, 2, 3, 4, 5)
 
@@ -347,6 +352,85 @@ def test_exportar_historial_incluye_fecha_hora_y_resumen_completo(tmp_path: Path
         assert hoja.cell(row=3, column=4).value is None
         assert hoja.cell(row=3, column=5).value is None
         assert hoja.max_row == 3
+    finally:
+        libro.close()
+
+
+@pytest.mark.parametrize(
+    ("entradas", "impacto"),
+    [
+        (1, "1 entrada eliminada del historial"),
+        (3, "3 entradas eliminadas del historial"),
+    ],
+)
+def test_exportar_historial_tras_limpiar_incluye_la_entrada_de_limpieza(
+    tmp_path: Path, entradas: int, impacto: str
+) -> None:
+    """RF-18: exportar justo después de limpiar escribe las seis columnas y la fila."""
+    ruta_bd = tmp_path / f"historial_{entradas}.db"
+    init_db(ruta_bd)
+    motor = crear_motor(ruta_bd)
+    momento = datetime(2026, 1, 2, 4, 5, 6)
+    try:
+        with fabrica_sesiones(motor)() as sesion:
+            for indice in range(entradas):
+                sesion.add(
+                    HistorialCambio(
+                        fecha_hora=MOMENTO + timedelta(minutes=indice),
+                        responsable="Beto",
+                        tipo_accion="creación",
+                        tipo_registro="reactivo",
+                        nombre_registro=f"Reactivo {indice}",
+                        impacto=f"Impacto {indice}",
+                    )
+                )
+            sesion.commit()
+        resultado = escritura.limpiar_historial("Ana Pérez", momento, motor=motor)
+        assert resultado == {"estado": LIMPIEZA_PROCEDER, "total": entradas}
+        with fabrica_sesiones(motor)() as sesion:
+            registros = sesion.scalars(select(HistorialCambio)).all()
+            assert len(registros) == 1
+            filas = [
+                {
+                    "fecha_hora": registro.fecha_hora,
+                    "responsable": registro.responsable,
+                    "tipo_accion": registro.tipo_accion,
+                    "tipo_registro": registro.tipo_registro,
+                    "nombre_registro": registro.nombre_registro,
+                    "impacto": registro.impacto,
+                }
+                for registro in registros
+            ]
+    finally:
+        motor.dispose()
+
+    ruta = tmp_path / f"historial_{entradas}.xlsx"
+    generar_libro(filas, COLUMNAS_HISTORIAL, "Historial de Cambios", ruta)
+
+    libro = _abrir(ruta)
+    try:
+        hoja = libro["Historial de Cambios"]
+        assert len(COLUMNAS_HISTORIAL) == 6
+        assert [c.value for c in hoja[1]] == [
+            encabezado for _clave, encabezado in COLUMNAS_HISTORIAL
+        ]
+        assert [c.value for c in hoja[1]] == [
+            "Fecha y hora",
+            "Responsable",
+            "Tipo de acción",
+            "Tipo de registro",
+            "Nombre o título",
+            "Impacto",
+        ]
+        assert hoja.max_row == 2
+        assert [c.value for c in hoja[2]] == [
+            momento,
+            "Ana Pérez",
+            "limpieza de historial",
+            "historial",
+            "Todas las entradas",
+            impacto,
+        ]
     finally:
         libro.close()
 

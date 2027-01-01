@@ -16,6 +16,11 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from inventario_ibe import escritura
 from inventario_ibe.db import crear_motor, engine, fabrica_sesiones, init_db
+from inventario_ibe.gestion.bitacora import (
+    LIMPIEZA_CAMBIO,
+    LIMPIEZA_PROCEDER,
+    LIMPIEZA_VACIO,
+)
 from inventario_ibe.gestion.importacion import leer_lote
 from inventario_ibe.models import (
     HistorialCambio,
@@ -279,8 +284,15 @@ def test_bitacora_es_de_solo_anexar_en_la_api_de_escritura() -> None:
     assert nombres == ["registrar_bitacora"]
 
     fuente = Path(inspect.getfile(escritura)).read_text(encoding="utf-8")
+    # Spec 008 (RF-13): el vaciado total confirmado es la única excepción al
+    # solo anexar y vive únicamente en `limpiar_historial`, con un único
+    # `DELETE` sin filtros (nunca borrado individual o parcial).
+    assert fuente.count("delete(HistorialCambio)") == 1
+    fuente_limpieza = inspect.getsource(escritura.limpiar_historial)
+    assert fuente_limpieza.count("delete(HistorialCambio)") == 1
+    assert "delete(HistorialCambio).where" not in fuente
+    assert "delete(HistorialCambio).filter" not in fuente
     for prohibido in (
-        "delete(HistorialCambio)",
         "update(HistorialCambio)",
         "DELETE FROM historial_cambio",
         "UPDATE historial_cambio",
@@ -1515,7 +1527,13 @@ def test_fallo_inyectado_en_renombrado_revierte_registros_y_bitacora(bd) -> None
 def test_tipos_de_registro_admiten_catalogo_en_bitacora(bd) -> None:
     bd_fabrica, _ = bd
     assert "catálogo" in escritura.TIPOS_REGISTRO
-    assert escritura.TIPOS_REGISTRO == ("reactivo", "bibliográfico", "catálogo")
+    assert "historial" in escritura.TIPOS_REGISTRO
+    assert escritura.TIPOS_REGISTRO == (
+        "reactivo",
+        "bibliográfico",
+        "catálogo",
+        "historial",
+    )
 
     with bd_fabrica() as sesion:
         with sesion.begin():
@@ -1528,11 +1546,25 @@ def test_tipos_de_registro_admiten_catalogo_en_bitacora(bd) -> None:
                 "Zona: nevera",
                 "Valor anterior: «nevera» · Valor nuevo: «Nevera» · 1 reactivo actualizado",
             )
+            escritura.registrar_bitacora(
+                sesion,
+                FECHA,
+                "Ana",
+                "limpieza de historial",
+                "historial",
+                "Todas las entradas",
+                "1 entrada eliminada del historial",
+            )
 
     with bd_fabrica() as sesion:
-        entrada = sesion.scalars(select(HistorialCambio)).one()
-        assert entrada.tipo_accion == "edición de catálogo"
-        assert entrada.tipo_registro == "catálogo"
+        entradas = sesion.scalars(
+            select(HistorialCambio).order_by(HistorialCambio.id)
+        ).all()
+        assert len(entradas) == 2
+        assert entradas[0].tipo_accion == "edición de catálogo"
+        assert entradas[0].tipo_registro == "catálogo"
+        assert entradas[1].tipo_accion == "limpieza de historial"
+        assert entradas[1].tipo_registro == "historial"
 
 
 # --- Spec 007: responsables (RF-28, RF-29, RF-30) ---------------------------
@@ -1740,3 +1772,226 @@ def test_contar_entradas_responsable_por_identidad_solo_lectura(bd) -> None:
 
     with bd_fabrica() as sesion:
         assert _contar(sesion, HistorialCambio) == 4
+
+
+# --- Spec 008: limpieza total del historial (RF-12, RF-13, RF-15 a RF-18, RNF-8) ---
+
+
+def test_limpiar_historial_vacia_todo_y_deja_solo_la_entrada_de_limpieza(bd) -> None:
+    bd_fabrica, ruta = bd
+    _sembrar_bitacora(bd_fabrica, "Ana Pérez")
+    _sembrar_bitacora(bd_fabrica, "Beto", tipo_accion="edición")
+    _sembrar_bitacora(
+        bd_fabrica,
+        "Ana Pérez",
+        tipo_accion="importación",
+        tipo_registro=None,
+        nombre_registro=None,
+    )
+
+    motor = crear_motor(ruta)
+    try:
+        resultado = escritura.limpiar_historial("Ana Pérez", OTRA_FECHA, motor=motor)
+    finally:
+        motor.dispose()
+
+    assert resultado == {"estado": LIMPIEZA_PROCEDER, "total": 3}
+
+    with bd_fabrica() as sesion:
+        entradas = sesion.scalars(
+            select(HistorialCambio).order_by(HistorialCambio.id)
+        ).all()
+        assert len(entradas) == 1
+        entrada = entradas[0]
+        assert entrada.fecha_hora == OTRA_FECHA
+        assert entrada.responsable == "Ana Pérez"
+        assert entrada.tipo_accion == "limpieza de historial"
+        assert entrada.tipo_registro == "historial"
+        assert entrada.nombre_registro == "Todas las entradas"
+        assert entrada.impacto == "3 entradas eliminadas del historial"
+
+
+def test_limpiar_historial_con_una_entrada_usa_el_singular(bd) -> None:
+    bd_fabrica, ruta = bd
+    _sembrar_bitacora(bd_fabrica, "Beto")
+
+    motor = crear_motor(ruta)
+    try:
+        resultado = escritura.limpiar_historial("Ana", OTRA_FECHA, motor=motor)
+    finally:
+        motor.dispose()
+
+    assert resultado == {"estado": LIMPIEZA_PROCEDER, "total": 1}
+
+    with bd_fabrica() as sesion:
+        entrada = sesion.scalars(select(HistorialCambio)).one()
+        assert entrada.impacto == "1 entrada eliminada del historial"
+        assert entrada.tipo_accion == "limpieza de historial"
+        assert entrada.responsable == "Ana"
+
+
+def test_limpiar_historial_no_toca_inventario_ni_responsables(bd) -> None:
+    bd_fabrica, ruta = bd
+    id_reactivo = _sembrar_reactivo(bd_fabrica, zona="Nevera", nombre="Reactivo")
+    id_libro = _sembrar_biblioteca(bd_fabrica, titulo="Libro")
+    with bd_fabrica() as sesion:
+        with sesion.begin():
+            sesion.add(Responsable(nombre="Ana Pérez"))
+    _sembrar_bitacora(bd_fabrica, "Ana Pérez")
+    _sembrar_bitacora(bd_fabrica, "Beto")
+
+    motor = crear_motor(ruta)
+    try:
+        resultado = escritura.limpiar_historial("Ana Pérez", FECHA, motor=motor)
+    finally:
+        motor.dispose()
+
+    assert resultado == {"estado": LIMPIEZA_PROCEDER, "total": 2}
+
+    with bd_fabrica() as sesion:
+        reactivo = sesion.get(Reactivo, id_reactivo)
+        libro = sesion.get(MaterialBibliografico, id_libro)
+        assert reactivo is not None and reactivo.nombre == "Reactivo"
+        assert libro is not None and libro.titulo == "Libro"
+        assert sesion.scalars(select(Responsable.nombre)).all() == ["Ana Pérez"]
+        assert _contar(sesion, HistorialCambio) == 1
+
+
+def test_limpiar_historial_con_conteo_esperado_coincidente_procede(bd) -> None:
+    bd_fabrica, ruta = bd
+    _sembrar_bitacora(bd_fabrica, "Ana")
+    _sembrar_bitacora(bd_fabrica, "Beto")
+
+    motor = crear_motor(ruta)
+    try:
+        resultado = escritura.limpiar_historial(
+            "Ana", OTRA_FECHA, conteo_esperado=2, motor=motor
+        )
+    finally:
+        motor.dispose()
+
+    assert resultado == {"estado": LIMPIEZA_PROCEDER, "total": 2}
+
+    with bd_fabrica() as sesion:
+        entrada = sesion.scalars(select(HistorialCambio)).one()
+        assert entrada.tipo_accion == "limpieza de historial"
+        assert entrada.impacto == "2 entradas eliminadas del historial"
+
+
+def test_limpiar_historial_con_conteo_esperado_distinto_no_borra_ni_escribe(bd) -> None:
+    bd_fabrica, ruta = bd
+    _sembrar_bitacora(bd_fabrica, "Ana")
+    _sembrar_bitacora(bd_fabrica, "Beto")
+    _sembrar_bitacora(bd_fabrica, "Carla")
+
+    motor = crear_motor(ruta)
+    try:
+        resultado = escritura.limpiar_historial(
+            "Ana", OTRA_FECHA, conteo_esperado=2, motor=motor
+        )
+    finally:
+        motor.dispose()
+
+    assert resultado == {"estado": LIMPIEZA_CAMBIO, "total": 3}
+
+    with bd_fabrica() as sesion:
+        entradas = sesion.scalars(
+            select(HistorialCambio).order_by(HistorialCambio.id)
+        ).all()
+        assert [entrada.responsable for entrada in entradas] == [
+            "Ana",
+            "Beto",
+            "Carla",
+        ]
+        assert all(entrada.tipo_accion != "limpieza de historial" for entrada in entradas)
+
+
+@pytest.mark.parametrize("conteo_esperado", [None, 0])
+def test_limpiar_historial_vacio_no_escribe_ni_genera_entrada(
+    bd, conteo_esperado: int | None
+) -> None:
+    bd_fabrica, ruta = bd
+
+    motor = crear_motor(ruta)
+    try:
+        resultado = escritura.limpiar_historial(
+            "Ana", FECHA, conteo_esperado=conteo_esperado, motor=motor
+        )
+    finally:
+        motor.dispose()
+
+    assert resultado == {"estado": LIMPIEZA_VACIO, "total": 0}
+
+    with bd_fabrica() as sesion:
+        assert _contar(sesion, HistorialCambio) == 0
+
+
+def test_fallo_inyectado_en_limpieza_revierte_todo(bd) -> None:
+    bd_fabrica, ruta = bd
+    _sembrar_bitacora(bd_fabrica, "Ana")
+    _sembrar_bitacora(bd_fabrica, "Beto")
+
+    motor = crear_motor(ruta)
+
+    def fallar(_conexion, _cursor, sentencia, _parametros, _contexto, _muchos):
+        if sentencia.lstrip().upper().startswith("INSERT INTO HISTORIAL_CAMBIO"):
+            raise RuntimeError("fallo inyectado en limpieza")
+
+    event.listen(motor, "before_cursor_execute", fallar)
+    try:
+        with pytest.raises(RuntimeError, match="fallo inyectado en limpieza"):
+            escritura.limpiar_historial("Ana", OTRA_FECHA, motor=motor)
+    finally:
+        event.remove(motor, "before_cursor_execute", fallar)
+        motor.dispose()
+
+    with bd_fabrica() as sesion:
+        entradas = sesion.scalars(
+            select(HistorialCambio).order_by(HistorialCambio.id)
+        ).all()
+        assert [entrada.responsable for entrada in entradas] == ["Ana", "Beto"]
+        assert all(entrada.tipo_accion != "limpieza de historial" for entrada in entradas)
+
+
+@pytest.mark.parametrize("responsable", ["", "   ", None, 123])
+def test_limpiar_historial_sin_responsable_no_escribe(bd, responsable) -> None:
+    bd_fabrica, ruta = bd
+    _sembrar_bitacora(bd_fabrica, "Ana")
+
+    motor = crear_motor(ruta)
+    try:
+        with pytest.raises(escritura.ErrorValidacion) as error:
+            escritura.limpiar_historial(responsable, FECHA, motor=motor)
+        assert "responsable" in str(error.value).lower()
+    finally:
+        motor.dispose()
+
+    with bd_fabrica() as sesion:
+        entradas = sesion.scalars(select(HistorialCambio)).all()
+        assert len(entradas) == 1
+        assert entradas[0].tipo_accion == "creación"
+
+
+def test_segunda_limpieza_consecutiva_borra_tambien_la_entrada_anterior(bd) -> None:
+    bd_fabrica, ruta = bd
+    _sembrar_bitacora(bd_fabrica, "Ana")
+    _sembrar_bitacora(bd_fabrica, "Beto")
+
+    motor = crear_motor(ruta)
+    try:
+        primera = escritura.limpiar_historial("Ana", FECHA, motor=motor)
+        segunda = escritura.limpiar_historial("Beto", OTRA_FECHA, motor=motor)
+    finally:
+        motor.dispose()
+
+    assert primera == {"estado": LIMPIEZA_PROCEDER, "total": 2}
+    assert segunda == {"estado": LIMPIEZA_PROCEDER, "total": 1}
+
+    with bd_fabrica() as sesion:
+        entrada = sesion.scalars(select(HistorialCambio)).one()
+        assert entrada.fecha_hora == OTRA_FECHA
+        assert entrada.responsable == "Beto"
+        assert entrada.tipo_accion == "limpieza de historial"
+        assert entrada.tipo_registro == "historial"
+        assert entrada.nombre_registro == "Todas las entradas"
+        assert entrada.impacto == "1 entrada eliminada del historial"

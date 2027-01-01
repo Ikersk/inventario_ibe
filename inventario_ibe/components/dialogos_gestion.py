@@ -40,6 +40,16 @@ PLACEHOLDER_NOMBRE_NUEVO = "Nombre del responsable"
 TEXTO_GUARDAR = "Guardar"
 TITULO_ELIMINAR_RESPONSABLE = "Eliminar responsable"
 TEXTO_ELIMINAR = "Eliminar"
+TITULO_LIMPIAR_HISTORIAL = "Limpiar el historial de cambios"
+TEXTO_LIMPIAR_HISTORIAL = "Limpiar historial"
+ETIQUETA_CONFIRMAR_LIMPIEZA = "Limpiar historial (confirmar)"
+ETIQUETA_CANCELAR_LIMPIEZA = "Cancelar limpieza del historial"
+TEXTO_IRREVERSIBLE_LIMPIEZA = "La limpieza es irreversible: las entradas borradas no se podrán recuperar."
+TEXTO_INVENTARIO_INTACTO = "El inventario de reactivos y materiales bibliográficos no se modifica."
+TEXTO_ENTRADA_NUEVA_LIMPIEZA = "Se registrará una entrada nueva en el historial con el responsable y el número de entradas eliminadas."
+#: Destino de foco al cerrar la limpieza si el botón que la abrió quedó
+#: deshabilitado porque la bitácora quedó vacía (RF-10, RF-15).
+FOCO_RESPALDO_HISTORIAL = "#historial-titulo"
 #: Selector del chip de responsable visible como respaldo de foco (RNF-4): el
 #: popover se desmonta al abrir el diálogo y el botón de acción desaparece.
 SELECTOR_FOCO_CHIP_RESPONSABLE = (
@@ -52,6 +62,9 @@ _VAR_TEXTO_PRINCIPAL = "var(--tema-texto-principal, #0F172A)"
 _VAR_TEXTO_SECUNDARIO = "var(--tema-texto-secundario, #475569)"
 _VAR_BORDE_FUERTE = "var(--tema-borde-fuerte, #56657A)"
 _VAR_ANILLO_FOCO = "var(--tema-anillo-foco, #1D4E89)"
+_VAR_ALERTA_FONDO = "var(--tema-alerta-rojo-fondo, #FEE2E2)"
+_VAR_ALERTA_BORDE = "var(--tema-alerta-rojo-borde, #B91C1C)"
+_VAR_ALERTA_TEXTO = "var(--tema-alerta-rojo-texto, #7F1D1D)"
 
 #: Reglas de foco y altura táctil del campo de texto (RNF-3, RNF-4).
 ESTILOS_DIALOGOS_GESTION = """
@@ -91,6 +104,27 @@ def texto_registros_afectados(total: Any) -> Any:
     if numero == 1:
         return "1 registro afectado"
     return f"{numero} registros afectados"
+
+
+def _elegir(condicion: Any, verdadero: Any, falso: Any) -> Any:
+    if isinstance(condicion, rx.Var):
+        return rx.cond(condicion, verdadero, falso)
+    return verdadero if bool(condicion) else falso
+
+
+def _advertencia(texto: str) -> rx.Component:
+    """Párrafo de advertencia del diálogo de limpieza (RF-10)."""
+    return rx.el.p(
+        texto,
+        style={
+            "margin": "0",
+            "color": _VAR_TEXTO_SECUNDARIO,
+            "font_size": "var(--tema-texto-nivel-3, 14px)",
+            "line_height": "1.4",
+            "min_width": "0",
+            "overflow_wrap": "anywhere",
+        },
+    )
 
 
 def _detalle(etiqueta: str, valor: Any) -> rx.Component:
@@ -329,5 +363,67 @@ def dialogo_eliminar_responsable(
             etiqueta_confirmar="Confirmar eliminación del responsable",
             etiqueta_cancelar="Cancelar eliminación del responsable",
             foco_respaldo=SELECTOR_FOCO_CHIP_RESPONSABLE,
+        ),
+    )
+
+
+def dialogo_limpiar_historial(
+    abierto: Any,
+    mensaje: Any,
+    aviso: Any,
+    on_confirmar: Any,
+    on_cancelar: Any,
+    *,
+    error: Any = None,
+) -> rx.Component:
+    """Confirma la limpieza total del historial con avisos y error (RF-10, RF-11)."""
+    contenido = rx.el.div(
+        _advertencia(TEXTO_IRREVERSIBLE_LIMPIEZA),
+        _advertencia(TEXTO_INVENTARIO_INTACTO),
+        _advertencia(TEXTO_ENTRADA_NUEVA_LIMPIEZA),
+        _elegir(
+            aviso,
+            rx.el.p(
+                aviso,
+                role="alert",
+                style={
+                    "margin": "0",
+                    "padding": "var(--tema-espaciado-8, 8px) var(--tema-espaciado-12, 12px)",
+                    "color": _VAR_ALERTA_TEXTO,
+                    "background_color": _VAR_ALERTA_FONDO,
+                    "border": f"1px solid {_VAR_ALERTA_BORDE}",
+                    "border_radius": "var(--tema-radio-control, 6px)",
+                    "font_size": "var(--tema-texto-nivel-3, 14px)",
+                    "font_weight": "var(--tema-peso-medio, 500)",
+                    "min_width": "0",
+                    "overflow_wrap": "anywhere",
+                },
+            ),
+            rx.fragment(),
+        ),
+        class_name="dialogo-gestion-contenido",
+        style={
+            "display": "flex",
+            "flex_direction": "column",
+            "gap": "var(--tema-espaciado-12, 12px)",
+            "width": "100%",
+            "min_width": "0",
+        },
+    )
+    return rx.fragment(
+        rx.el.style(ESTILOS_DIALOGOS_GESTION),
+        dialogo_confirmacion(
+            abierto=abierto,
+            titulo=TITULO_LIMPIAR_HISTORIAL,
+            mensaje=mensaje,
+            on_confirmar=on_confirmar,
+            on_cancelar=on_cancelar,
+            error=error,
+            contenido=contenido,
+            texto_confirmar=TEXTO_LIMPIAR_HISTORIAL,
+            texto_cancelar=TEXTO_CANCELAR,
+            etiqueta_confirmar=ETIQUETA_CONFIRMAR_LIMPIEZA,
+            etiqueta_cancelar=ETIQUETA_CANCELAR_LIMPIEZA,
+            foco_respaldo=FOCO_RESPALDO_HISTORIAL,
         ),
     )

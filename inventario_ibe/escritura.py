@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -20,8 +20,13 @@ from inventario_ibe import db
 from inventario_ibe.consulta.normalizacion import clave_orden
 from inventario_ibe.gestion import consumo
 from inventario_ibe.gestion.bitacora import (
+    LIMPIEZA_CAMBIO,
+    LIMPIEZA_PROCEDER,
+    LIMPIEZA_VACIO,
     TIPOS_ACCION,
     datos_entrada_catalogo,
+    datos_entrada_limpieza,
+    evaluar_limpieza_historial,
     impacto_creacion,
     impacto_descuento,
     impacto_edicion,
@@ -71,8 +76,14 @@ from inventario_ibe.models import (
     Responsable,
 )
 
-#: Tipos de registro admitidos en una entrada de bitácora (RF-5; spec 007: RF-12).
-TIPOS_REGISTRO: tuple[str, ...] = ("reactivo", "bibliográfico", "catálogo")
+#: Tipos de registro admitidos en una entrada de bitácora (RF-5; spec 007: RF-12;
+#: spec 008: RF-12).
+TIPOS_REGISTRO: tuple[str, ...] = (
+    "reactivo",
+    "bibliográfico",
+    "catálogo",
+    "historial",
+)
 
 #: Estados de la evaluación pura que rechazan el renombrado sin escribir (RF-9, RF-10, RF-13).
 _ESTADOS_RENOMBRADO_RECHAZO: frozenset[str] = frozenset(
@@ -479,8 +490,9 @@ def registrar_bitacora(
 
     No confirma la transacción: el llamador debe hacerlo en el mismo `commit` que
     el cambio del inventario, de modo que el movimiento y su rastro se guarden o
-    se reviertan juntos. La bitácora es de solo anexar: esta función únicamente
-    agrega entradas nuevas.
+    se reviertan juntos. Esta función únicamente agrega entradas nuevas; el
+    vaciado total confirmado de la bitácora (spec 008, RF-13) vive en
+    `limpiar_historial`.
     """
     if tipo_accion not in TIPOS_ACCION:
         raise ErrorValidacion(
@@ -502,6 +514,55 @@ def registrar_bitacora(
     )
     sesion.add(entrada)
     return entrada
+
+
+def limpiar_historial(
+    responsable: str,
+    hoy: datetime,
+    *,
+    conteo_esperado: int | None = None,
+    motor=None,
+) -> dict[str, object]:
+    """Vacía toda la bitácora y registra la entrada de la limpieza (RF-12, RF-13).
+
+    Es la única excepción acotada al principio de bitácora de solo anexar: borra
+    todas las entradas existentes, de cualquier tipo de acción, tipo de registro,
+    fecha o responsable, en una única transacción y, si procede, registra una
+    entrada nueva con el responsable, tipo de acción «limpieza de historial»,
+    tipo de registro «historial», nombre de registro «Todas las entradas» e
+    impacto con el número real de entradas eliminadas. El `DELETE` toma el
+    bloqueo de escritura antes de contar y su `rowcount` es el conteo atómico;
+    si la bitácora ya está vacía o el total no coincide con `conteo_esperado`,
+    se revierte sin borrar ni escribir nada. Devuelve `{"estado", "total"}`.
+    """
+    responsable_valido = _validar_responsable_escritura(responsable)
+
+    with _fabrica(motor)() as sesion:
+        try:
+            resultado_delete = sesion.execute(delete(HistorialCambio))
+            total = resultado_delete.rowcount or 0
+            decision = evaluar_limpieza_historial(total, conteo_esperado)
+            if decision.estado == LIMPIEZA_VACIO:
+                sesion.rollback()
+                return {"estado": LIMPIEZA_VACIO, "total": 0}
+            if decision.estado == LIMPIEZA_CAMBIO:
+                sesion.rollback()
+                return {"estado": LIMPIEZA_CAMBIO, "total": total}
+            datos = datos_entrada_limpieza(total)
+            registrar_bitacora(
+                sesion,
+                hoy,
+                responsable_valido,
+                datos["tipo_accion"],
+                datos["tipo_registro"],
+                datos["nombre_registro"],
+                datos["impacto"],
+            )
+            sesion.commit()
+            return {"estado": LIMPIEZA_PROCEDER, "total": total}
+        except BaseException:
+            sesion.rollback()
+            raise
 
 
 def _es_vacio(valor: object) -> bool:

@@ -442,7 +442,7 @@ assert s.catalogos_vista[0]["valores"] == [
     {"clave": "nevera", "representativa": "Nevera", "total": 3}
 ]
 assert [kpi["etiqueta"] for kpi in s.kpis_reactivos] == [
-    "Total de reactivos",
+    "Total",
     "Nevera",
 ]
 assert [kpi["conteo"] for kpi in s.kpis_reactivos] == [3, 3]
@@ -582,7 +582,7 @@ assert s.r_pagina == 1
 assert s.b_categoria == "Química"
 assert s.resultado_reactivos["total"] == 2
 assert [kpi["etiqueta"] for kpi in s.kpis_reactivos] == [
-    "Total de reactivos",
+    "Total",
     "Congelador",
 ]
 grupos = s.grupos_ubicacion_reactivos
@@ -633,7 +633,7 @@ with db.fabrica_sesiones()() as sesion:
     assert sesion.get(MaterialBibliografico, 10).categoria == "Física"
     assert sesion.get(Reactivo, 1).categoria == "Ácidos"
 assert [kpi["etiqueta"] for kpi in s.kpis_biblioteca] == [
-    "Total de Biblioteca",
+    "Total",
     "Física",
 ]
 with db.fabrica_sesiones()() as sesion:
@@ -874,7 +874,9 @@ s.limpiar_filtros_reactivos()
 assert s.hay_filtros_reactivos is False
 
 s.r_zona = "Total de reactivos"
-assert s.hay_filtros_reactivos is False
+assert s.hay_filtros_reactivos is True
+s.r_zona = "Total"
+assert s.hay_filtros_reactivos is True
 s.r_zona = None
 s.aplicar_tarjeta_zona("Nevera")
 assert s.hay_filtros_reactivos is True
@@ -908,7 +910,9 @@ assert s.hay_filtros_biblioteca is True
 s.limpiar_filtros_biblioteca()
 assert s.hay_filtros_biblioteca is False
 s.b_categoria = "Total de Biblioteca"
-assert s.hay_filtros_biblioteca is False
+assert s.hay_filtros_biblioteca is True
+s.b_categoria = "Total"
+assert s.hay_filtros_biblioteca is True
 s.b_categoria = None
 s.aplicar_tarjeta_categoria("Química")
 assert s.hay_filtros_biblioteca is True
@@ -1807,7 +1811,7 @@ assert "Nueva categoría" in valores_catalogo("categoria_reactivo")
 assert "L" in valores_catalogo("unidad_cantidad")
 assert "Puro" in valores_catalogo("unidad_concentracion")
 assert [kpi["etiqueta"] for kpi in s.kpis_reactivos] == [
-    "Total de reactivos",
+    "Total",
     "Estantes",
     "Nevera",
 ]
@@ -1839,7 +1843,7 @@ assert "L" not in s.catalogo_unidades_cantidad
 assert "Puro" not in s.catalogo_unidades_concentracion
 assert "Estante A" not in s.catalogo_ubicaciones
 assert [kpi["etiqueta"] for kpi in s.kpis_reactivos] == [
-    "Total de reactivos",
+    "Total",
     "Nevera",
 ]
 assert s.kpis_reactivos[1]["conteo"] == 2
@@ -1893,7 +1897,7 @@ assert "Caja 1" in s.catalogo_ubicaciones
 assert "g" in s.catalogo_unidades_cantidad
 assert "Bolsa" in s.catalogo_recipientes
 assert [kpi["etiqueta"] for kpi in s.kpis_reactivos] == [
-    "Total de reactivos",
+    "Total",
     "Nevera",
     "Congelador",
 ]
@@ -2083,10 +2087,12 @@ s.cargar_inventario()
 # Dos zonas que solo difieren en la tilde generan dos tarjetas distintas (abordaje RF-19).
 etiquetas_zonas = [kpi["etiqueta"] for kpi in s.kpis_reactivos]
 assert etiquetas_zonas == [
-    "Total de reactivos",
+    "Total",
     "Mesón 3 central",
     "Meson 3 central",
 ]
+assert [kpi["es_total"] for kpi in s.kpis_reactivos] == [True, False, False]
+assert [kpi["etiqueta_accesible"] for kpi in s.kpis_reactivos] == [None, None, None]
 s.aplicar_tarjeta_zona("Mesón 3 central")
 assert s.r_zona == "Mesón 3 central"
 assert [k["etiqueta"] for k in s.kpis_reactivos if k["activa"]] == [
@@ -2102,15 +2108,21 @@ assert s.resultado_reactivos["total"] == 1
 s.aplicar_tarjeta_zona("Meson 3 central")
 assert s.r_zona is None
 assert [k["etiqueta"] for k in s.kpis_reactivos if k["activa"]] == [
-    "Total de reactivos"
+    "Total"
 ]
 
 # Dos categorías que solo difieren en la tilde generan dos tarjetas y filtros.
 etiquetas_categorias = [kpi["etiqueta"] for kpi in s.kpis_biblioteca]
 assert etiquetas_categorias == [
-    "Total de Biblioteca",
+    "Total",
     "Acidos",
     "Ácidos",
+]
+assert [kpi["es_total"] for kpi in s.kpis_biblioteca] == [True, False, False]
+assert [kpi["etiqueta_accesible"] for kpi in s.kpis_biblioteca] == [
+    None,
+    None,
+    None,
 ]
 s.aplicar_tarjeta_categoria("Ácidos")
 assert s.b_categoria == "Ácidos"
@@ -2121,6 +2133,158 @@ assert s.b_categoria == "Acidos"
 assert [k["etiqueta"] for k in s.kpis_biblioteca if k["activa"]] == ["Acidos"]
 assert s.resultado_biblioteca["total"] == 1
 print("catalogos-tildes-kpi-ok")
+"""
+
+_SCRIPT_KPI_TOTAL = r"""
+import os
+from pathlib import Path
+
+from inventario_ibe import db
+from inventario_ibe.estado import EstadoConsulta
+from inventario_ibe.models import MaterialBibliografico, Reactivo
+
+ruta = Path(os.environ["INVENTARIO_BD_PRUEBA"])
+db.RUTA_BD_POR_DEFECTO = ruta
+db.init_db(ruta)
+
+with db.fabrica_sesiones()() as sesion:
+    sesion.add_all(
+        [
+            Reactivo(
+                id=1,
+                zona="Total",
+                ubicacion="Caja 1",
+                nombre="R1",
+                unidad="ml",
+            ),
+            Reactivo(
+                id=2,
+                zona="Total",
+                ubicacion="Caja 2",
+                nombre="R2",
+                unidad="ml",
+            ),
+            Reactivo(
+                id=3,
+                zona="Estantes",
+                ubicacion="Tramo 1",
+                nombre="R3",
+                unidad="ml",
+            ),
+            MaterialBibliografico(
+                id=10,
+                titulo="L1",
+                categoria="Total",
+                estado_prestamo="disponible",
+            ),
+            MaterialBibliografico(
+                id=11,
+                titulo="L2",
+                categoria="Química",
+                estado_prestamo="disponible",
+            ),
+        ]
+    )
+    sesion.commit()
+
+s = EstadoConsulta()
+s.cargar_inventario()
+
+# Etiqueta visible «Total» en Reactivos y distinción de la zona real «Total».
+kpis_r = s.kpis_reactivos
+assert kpis_r[0] == {
+    "etiqueta": "Total",
+    "zona": None,
+    "conteo": 3,
+    "activa": True,
+    "es_total": True,
+    "etiqueta_accesible": None,
+}
+assert next(k for k in kpis_r if k["zona"] == "Total") == {
+    "etiqueta": "Total",
+    "zona": "Total",
+    "conteo": 2,
+    "activa": False,
+    "es_total": False,
+    "etiqueta_accesible": "Zona: Total, 2 reactivos",
+}
+estantes = next(k for k in kpis_r if k["zona"] == "Estantes")
+assert estantes == {
+    "etiqueta": "Estantes",
+    "zona": "Estantes",
+    "conteo": 1,
+    "activa": False,
+    "es_total": False,
+    "etiqueta_accesible": None,
+}
+
+# Pulsar la tarjeta real «Total» filtra por ese valor y cuenta como filtro activo.
+s.aplicar_tarjeta_zona("Total")
+assert s.r_zona == "Total"
+assert s.hay_filtros_reactivos is True
+assert s.resultado_reactivos["total"] == 2
+assert [k["zona"] for k in s.kpis_reactivos if k["activa"]] == ["Total"]
+# Pulsar la tarjeta «Total» sin filtro quita el filtro y no filtra por «Total».
+s.aplicar_tarjeta_zona(None)
+assert s.r_zona is None
+assert s.hay_filtros_reactivos is False
+assert s.resultado_reactivos["total"] == 3
+assert s.kpis_reactivos[0]["activa"] is True
+
+# Etiqueta visible «Total» en Biblioteca y distinción de la categoría real «Total».
+kpis_b = s.kpis_biblioteca
+assert kpis_b[0] == {
+    "etiqueta": "Total",
+    "categoria": None,
+    "conteo": 2,
+    "activa": True,
+    "es_total": True,
+    "etiqueta_accesible": None,
+}
+assert next(k for k in kpis_b if k["categoria"] == "Total") == {
+    "etiqueta": "Total",
+    "categoria": "Total",
+    "conteo": 1,
+    "activa": False,
+    "es_total": False,
+    "etiqueta_accesible": "Categoría: Total, 1 materiales bibliográficos",
+}
+quimica = next(k for k in kpis_b if k["categoria"] == "Química")
+assert quimica["es_total"] is False
+assert quimica["etiqueta_accesible"] is None
+
+s.aplicar_tarjeta_categoria("Total")
+assert s.b_categoria == "Total"
+assert s.hay_filtros_biblioteca is True
+assert s.resultado_biblioteca["total"] == 1
+s.aplicar_tarjeta_categoria(None)
+assert s.b_categoria is None
+assert s.hay_filtros_biblioteca is False
+assert s.resultado_biblioteca["total"] == 2
+
+# Sin datos disponibles cada sección muestra solo «Total» con conteo None.
+pendiente = EstadoConsulta()
+assert pendiente.kpis_reactivos == [
+    {
+        "etiqueta": "Total",
+        "zona": None,
+        "conteo": None,
+        "activa": True,
+        "es_total": True,
+        "etiqueta_accesible": None,
+    }
+]
+assert pendiente.kpis_biblioteca == [
+    {
+        "etiqueta": "Total",
+        "categoria": None,
+        "conteo": None,
+        "activa": True,
+        "es_total": True,
+        "etiqueta_accesible": None,
+    }
+]
+print("catalogos-kpi-total-ok")
 """
 
 
@@ -2287,6 +2451,15 @@ def test_estado_catalogos_tildes_en_kpi_y_filtros(tmp_path: Path) -> None:
         "test_estado_catalogos_tildes_en_kpi_y_filtros",
     )
     assert "catalogos-tildes-kpi-ok" in salida
+
+
+def test_estado_catalogos_kpi_total_y_zona_categoria_reales(tmp_path: Path) -> None:
+    salida = _ejecutar_script(
+        _SCRIPT_KPI_TOTAL,
+        tmp_path / "catalogos_kpi_total.db",
+        "test_estado_catalogos_kpi_total_y_zona_categoria_reales",
+    )
+    assert "catalogos-kpi-total-ok" in salida
 
 
 # ---------------------------------------------------------------------------

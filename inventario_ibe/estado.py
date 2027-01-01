@@ -29,13 +29,13 @@ from sqlalchemy import select
 from inventario_ibe import db, escritura
 from inventario_ibe.consulta import datos, filtros, formato
 from inventario_ibe.gestion import alertas, exportacion, importacion
+from inventario_ibe.gestion import bitacora
 from inventario_ibe.consulta.filtros import (
     SECCION_BIBLIOTECA,
     SECCION_CATALOGOS,
     SECCION_HISTORIAL,
     SECCION_REACTIVOS,
-    TOTAL_BIBLIOTECA,
-    TOTAL_REACTIVOS,
+    ETIQUETA_TOTAL,
     FiltrosBiblioteca,
     FiltrosReactivos,
     PaginaResultado,
@@ -151,11 +151,19 @@ MENSAJE_SELECCIONAR_RESPONSABLE = (
 #: Identificador del control de subida de la importación (RF-32).
 ID_UPLOAD_IMPORTACION = "importar-archivo"
 
+#: Mensaje en español si falla la escritura de la limpieza del historial (RF-17).
+MENSAJE_ERROR_LIMPIEZA_HISTORIAL = (
+    "No se pudo limpiar el historial. Inténtalo de nuevo."
+)
+
 #: Identificadores de los controles que reciben foco al cambiar la ficha (RF-7).
 _ID_FOCO_FORMULARIO_REACTIVO = "formulario-campo-nombre"
 _ID_FOCO_FORMULARIO_BIBLIOTECA = "formulario-campo-titulo"
 _ID_FOCO_DESCUENTO = "descuento-cantidad"
 _ID_FOCO_FICHA = "ficha-titulo"
+
+#: Identificador del título de «Historial de Cambios» (foco tras vaciar, RF-15).
+_ID_TITULO_HISTORIAL = "historial-titulo"
 
 #: Identificador del aviso de responsable dentro de la ficha (RF-17, RF-20).
 _ID_AVISO_RESPONSABLE_FICHA = "ficha-aviso-responsable"
@@ -400,6 +408,7 @@ def _registro_historial(fila: dict[str, Any]) -> str:
         "reactivo": "Reactivo",
         "bibliográfico": "Material bibliográfico",
         "catálogo": "Catálogo",
+        "historial": "Historial",
     }.get(tipo.casefold(), tipo)
     return f"{etiqueta}: {nombre}" if nombre else etiqueta
 
@@ -632,6 +641,12 @@ class EstadoConsulta(rx.State):
     historial_error: str | None = None
     h_pagina: int = 1
 
+    # --- Limpieza del historial (RF-9 a RF-18) ---
+    limpieza_historial_abierta: bool = False
+    limpieza_historial_conteo: int = 0
+    limpieza_historial_error: str | None = None
+    historial_anuncio: str = ""
+
     # --- Filtros independientes de Reactivos (RF-8, RF-26) ---
     r_busqueda: str = ""
     r_zona: str | None = None
@@ -828,6 +843,10 @@ class EstadoConsulta(rx.State):
             exportacion.limpiar_temporales(momento=datetime.now())
         except Exception:
             pass
+        self.historial_anuncio = ""
+        if self.limpieza_historial_abierta:
+            self._limpiar_estado_limpieza_historial()
+            self.aviso_responsable_modal = None
         self._cargar_reactivos()
         self._cargar_biblioteca()
         self._cargar_historial()
@@ -1465,6 +1484,7 @@ class EstadoConsulta(rx.State):
             or self.renombrado_catalogo_abierto
             or self.responsable_renombrar_abierto
             or self.responsable_eliminar_abierto
+            or self.limpieza_historial_abierta
         )
 
     def exigir_responsable_activo(self) -> str | None:
@@ -2239,6 +2259,10 @@ class EstadoConsulta(rx.State):
             self._aplicar_filtros_biblioteca(nuevos_b)
         self.seccion_activa = seccion
         self.drawer_abierto = False
+        self.historial_anuncio = ""
+        if self.limpieza_historial_abierta:
+            self._limpiar_estado_limpieza_historial()
+            self.aviso_responsable_modal = None
         if self.popover_responsable_instancia == "drawer":
             self.popover_responsable_abierto = False
         self._asegurar_carga(seccion)
@@ -2471,6 +2495,95 @@ class EstadoConsulta(rx.State):
     # ------------------------------------------------------------------
     # Historial de cambios (RF-7, RF-8)
     # ------------------------------------------------------------------
+
+    def _limpiar_estado_limpieza_historial(self) -> None:
+        """Reinicia el estado transitorio del diálogo de limpieza (RF-10, RF-15)."""
+        self.limpieza_historial_abierta = False
+        self.limpieza_historial_conteo = 0
+        self.limpieza_historial_error = None
+
+    @rx.var(cache=True)
+    def puede_limpiar_historial(self) -> bool:
+        """`True` si la bitácora está cargada con al menos una entrada (RF-9)."""
+        return bitacora.puede_limpiar_historial(
+            self.historial_disponible, len(self.historial_datos)
+        )
+
+    @rx.var(cache=True)
+    def limpieza_historial_mensaje(self) -> str:
+        """Mensaje del diálogo con el número exacto de entradas (RF-10, RF-14)."""
+        return bitacora.mensaje_limpieza_historial(self.limpieza_historial_conteo)
+
+    @rx.event
+    def abrir_limpieza_historial(self) -> None:
+        """Abre la confirmación de la limpieza con el conteo exacto (RF-10, RF-11).
+
+        Abrir no escribe ni borra nada y no exige responsable activo; si falta o
+        ya no existe, el aviso queda dentro del diálogo sin abrir el popover.
+        """
+        if not self.puede_limpiar_historial:
+            return
+        self.limpieza_historial_error = None
+        self.historial_anuncio = ""
+        self.aviso_responsable_modal = None
+        self.limpieza_historial_conteo = len(self.historial_datos)
+        self.limpieza_historial_abierta = True
+        self.exigir_responsable_activo()
+
+    @rx.event
+    def cancelar_limpieza_historial(self, abierto: bool | None = None) -> None:
+        """Cancela la limpieza (botón, Escape o clic fuera) sin cambios (RF-10)."""
+        self._limpiar_estado_limpieza_historial()
+        self.aviso_responsable_modal = None
+
+    @rx.event
+    def confirmar_limpieza_historial(self) -> Any:
+        """Vacía el historial con responsable vigente y recarga la vista (RF-12 a RF-17)."""
+        if not self.limpieza_historial_abierta:
+            return None
+        responsable = self.exigir_responsable_activo()
+        if responsable is None:
+            return None
+        try:
+            resultado = escritura.limpiar_historial(
+                responsable,
+                datetime.now(),
+                conteo_esperado=self.limpieza_historial_conteo,
+            )
+        except Exception:
+            self.limpieza_historial_abierta = True
+            self.limpieza_historial_error = MENSAJE_ERROR_LIMPIEZA_HISTORIAL
+            return None
+        estado_resultado = str(resultado.get("estado") or "")
+        total_actual = int(resultado.get("total") or 0)
+        if estado_resultado == bitacora.LIMPIEZA_PROCEDER:
+            self._limpiar_estado_limpieza_historial()
+            self.aviso_responsable_modal = None
+            self.responsable_error = None
+            self._cargar_historial()
+            self.h_pagina = 1
+            self.historial_anuncio = bitacora.impacto_limpieza(total_actual)
+            return None
+        if estado_resultado == bitacora.LIMPIEZA_CAMBIO and total_actual > 0:
+            self.limpieza_historial_abierta = True
+            self.limpieza_historial_conteo = total_actual
+            self.limpieza_historial_error = bitacora.MENSAJE_HISTORIAL_CAMBIO
+            self._cargar_historial()
+            return None
+        if estado_resultado in (
+            bitacora.LIMPIEZA_VACIO,
+            bitacora.LIMPIEZA_CAMBIO,
+        ):
+            self._limpiar_estado_limpieza_historial()
+            self.aviso_responsable_modal = None
+            self.responsable_error = None
+            self._cargar_historial()
+            self.h_pagina = 1
+            self.historial_anuncio = bitacora.MENSAJE_HISTORIAL_VACIO
+            return rx.call_script(_script_enfocar(_ID_TITULO_HISTORIAL))
+        self.limpieza_historial_abierta = True
+        self.limpieza_historial_error = MENSAJE_ERROR_LIMPIEZA_HISTORIAL
+        return None
 
     @rx.event
     def cargar_historial(self) -> None:
@@ -2870,19 +2983,23 @@ class EstadoConsulta(rx.State):
 
     @rx.var(cache=True)
     def kpis_reactivos(self) -> list[dict[str, Any]]:
-        """Tarjetas KPI de Reactivos: Total y una por zona presente (RF-19).
+        """Tarjetas KPI de Reactivos: «Total» y una por zona presente (RF-19).
 
         Las zonas se generan dinámicamente desde el inventario vigente con las
-        canónicas primero y las demás alfabéticamente después. Sin datos
-        disponibles solo se muestra «Total de reactivos» con conteo `None`.
+        canónicas primero y las demás alfabéticamente después. La tarjeta sin
+        filtro es la posición 0 (`es_total`) y se rotula «Total»; una zona real
+        con ese texto es otra tarjeta con su nombre accesible propio. Sin datos
+        disponibles solo se muestra «Total» con conteo `None`.
         """
         zona_activa = _clave(self.r_zona)
         kpis: list[dict[str, Any]] = [
             {
-                "etiqueta": TOTAL_REACTIVOS,
+                "etiqueta": ETIQUETA_TOTAL,
                 "zona": None,
                 "conteo": None,
                 "activa": not zona_activa,
+                "es_total": True,
+                "etiqueta_accesible": None,
             }
         ]
         if not self.reactivos_disponible:
@@ -2897,21 +3014,32 @@ class EstadoConsulta(rx.State):
                     "zona": zona,
                     "conteo": conteo,
                     "activa": bool(zona_activa) and zona_activa == _clave(zona),
+                    "es_total": False,
+                    "etiqueta_accesible": filtros.nombre_accesible_tarjeta(
+                        False, "Zona", zona, conteo
+                    ),
                 }
             )
         return kpis
 
     @rx.var(cache=True)
     def kpis_biblioteca(self) -> list[dict[str, Any]]:
-        """Total de Biblioteca y una tarjeta por categoría presente (RF-16)."""
+        """«Total» y una tarjeta por categoría presente (RF-16).
+
+        La tarjeta sin filtro es la posición 0 (`es_total`) y se rotula «Total»;
+        no se identifica comparando el texto visible. Una categoría real
+        llamada «Total» es otra tarjeta con su nombre accesible propio.
+        """
         categoria_activa = _clave(self.b_categoria)
         if not self.biblioteca_disponible:
             return [
                 {
-                    "etiqueta": TOTAL_BIBLIOTECA,
+                    "etiqueta": ETIQUETA_TOTAL,
                     "categoria": None,
                     "conteo": None,
                     "activa": not categoria_activa,
+                    "es_total": True,
+                    "etiqueta_accesible": None,
                 }
             ]
 
@@ -2919,7 +3047,7 @@ class EstadoConsulta(rx.State):
         for indice, (etiqueta, conteo) in enumerate(
             filtros.agregados_biblioteca(self.biblioteca_datos)
         ):
-            es_total = indice == 0 and etiqueta == TOTAL_BIBLIOTECA
+            es_total = indice == 0
             categoria = None if es_total else etiqueta
             if es_total:
                 activa = not categoria_activa
@@ -2933,6 +3061,14 @@ class EstadoConsulta(rx.State):
                     "categoria": categoria,
                     "conteo": conteo,
                     "activa": activa,
+                    "es_total": es_total,
+                    "etiqueta_accesible": (
+                        None
+                        if es_total
+                        else filtros.nombre_accesible_tarjeta(
+                            False, "Categoría", etiqueta, conteo
+                        )
+                    ),
                 }
             )
         return kpis

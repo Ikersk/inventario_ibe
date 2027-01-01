@@ -214,26 +214,31 @@ def _estado_error(mensaje: Any, on_reintentar: Any) -> rx.Component:
 
 
 def _kpi_reactivo(kpi: Any) -> rx.Component:
-    """Tarjeta KPI de Reactivos con icono decorativo según su zona (RF-3, RF-10)."""
-    def _tarjeta(icono: str) -> rx.Component:
+    """Tarjeta KPI de Reactivos; icono y nombre accesible por `es_total` (RF-1, RF-2, RF-4)."""
+    def _tarjeta(icono: str | None) -> rx.Component:
         return tarjeta_kpi(
             kpi["etiqueta"],
             kpi["conteo"],
             kpi["activa"],
             on_click=EstadoConsulta.aplicar_tarjeta_zona(kpi["zona"]),
             icono=icono,
+            etiqueta_accesible=kpi["etiqueta_accesible"],
         )
 
     return rx.cond(
-        kpi["zona"] == "Estantes",
-        _tarjeta("package"),
+        kpi["es_total"],
+        _tarjeta("flask-conical"),
         rx.cond(
-            kpi["zona"] == "Nevera",
-            _tarjeta("snowflake"),
+            kpi["zona"] == "Estantes",
+            _tarjeta("package"),
             rx.cond(
-                kpi["zona"] == "Mesón 3 central",
-                _tarjeta("table"),
-                _tarjeta("flask-conical"),
+                kpi["zona"] == "Nevera",
+                _tarjeta("snowflake"),
+                rx.cond(
+                    kpi["zona"] == "Mesón 3 central",
+                    _tarjeta("table"),
+                    _tarjeta(None),
+                ),
             ),
         ),
     )

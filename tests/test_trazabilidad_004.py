@@ -128,6 +128,7 @@ MATRIZ: dict[str, dict[str, tuple[object, ...]]] = {
             "test_gestion_bitacora.py",
             "test_tipos_de_accion_son_una_lista_cerrada_en_espanol",
             "test_datos_entrada_catalogo_tiene_los_campos_de_rf_12",
+            "test_datos_entrada_limpieza_tiene_los_campos_de_rf_12",
         )
         + _p(
             "test_escritura.py",
@@ -136,6 +137,7 @@ MATRIZ: dict[str, dict[str, tuple[object, ...]]] = {
             "test_confirmar_importacion_inserta_todo_y_registra_una_sola_entrada",
             "test_renombrar_valor_catalogo_actualiza_solo_el_campo_y_bitacora_rf_12",
             "test_tipos_de_registro_admiten_catalogo_en_bitacora",
+            "test_limpiar_historial_vacia_todo_y_deja_solo_la_entrada_de_limpieza",
         )
         + _p(
             "test_estado_catalogos.py",
@@ -166,6 +168,10 @@ MATRIZ: dict[str, dict[str, tuple[object, ...]]] = {
             "test_componente_historial_es_aislado_tokenizado_y_solo_lectura",
             "test_estado_define_campos_eventos_y_lectura_de_historial",
             "test_layout_y_pagina_navegan_a_la_tercera_seccion_historial",
+        )
+        + _p(
+            "test_estado_limpieza_historial.py",
+            "test_estado_limpieza_historial_confirma_y_refleja_otras_sesiones",
         ),
         "evidencias": ("E-BIT-07",),
     },
@@ -174,10 +180,16 @@ MATRIZ: dict[str, dict[str, tuple[object, ...]]] = {
             "test_escritura.py",
             "test_registrar_bitacora_persiste_con_todos_los_campos_tras_reabrir",
             "test_bitacora_es_de_solo_anexar_en_la_api_de_escritura",
+            "test_limpiar_historial_vacia_todo_y_deja_solo_la_entrada_de_limpieza",
+            "test_segunda_limpieza_consecutiva_borra_tambien_la_entrada_anterior",
         )
         + _p(
             "test_estado_gestion.py",
             "test_componente_historial_es_aislado_tokenizado_y_solo_lectura",
+        )
+        + _p(
+            "test_estado_limpieza_historial.py",
+            "test_estado_limpieza_historial_confirma_y_refleja_otras_sesiones",
         ),
         "evidencias": ("E-BIT-07",),
     },
