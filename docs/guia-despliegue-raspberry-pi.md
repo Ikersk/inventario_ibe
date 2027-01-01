@@ -38,7 +38,7 @@ o corte de luz.
 **Repo y rama de referencia.**
 
 - Repositorio: `https://github.com/Ikersk/inventario_ibe.git`
-- Rama a desplegar: `test`
+- Rama a desplegar: `IBE`
 - Commit último verificado (spec 008): `c4b86c4` — «spec 008: ajustes de historial, etiqueta y título»
 - La spec 008 **no añade dependencias ni cambios de esquema** respecto a las specs 001–007.
 
@@ -63,8 +63,8 @@ Todos los comandos se ejecutan en la raíz del proyecto en el PC de desarrollo.
 
 ```bash
 git fetch origin
-git checkout test
-git pull --ff-only origin test
+git checkout IBE
+git pull --ff-only origin IBE
 git log --oneline -1          # debe ser c4b86c4 (o el commit acordado)
 git status --short            # sin cambios sin commitear que no se vayan a desplegar
 ```
@@ -112,16 +112,16 @@ estar ignorados). Es el método principal:
 
 ```bash
 git archive --format=tar.gz --prefix=inventario_ibe/ \
-  -o /tmp/opencode/inventario_ibe.tar.gz test
+  -o /tmp/opencode/inventario_ibe.tar.gz IBE
 sha256sum /tmp/opencode/inventario_ibe.tar.gz
 ```
 
-Alternativa si el repo en `test` es accesible desde la Pi y se prefiere clonar (requiere
+Alternativa si el repo en `IBE` es accesible desde la Pi y se prefiere clonar (requiere
 internet y permisos de lectura en GitHub; no ejecutar ambos métodos a la vez):
 
 ```bash
 # Solo en la Pi, en lugar de transferir el tar.gz:
-git clone -b test https://github.com/Ikersk/inventario_ibe.git inventario_ibe
+git clone -b IBE https://github.com/Ikersk/inventario_ibe.git inventario_ibe
 ```
 
 ### 2.5. Swap opcional si se prevé que la Pi compile
@@ -969,8 +969,8 @@ sqlite3 data/inventario.db ".backup '/home/<USUARIO>/backups/pre-actualizacion-$
 
 # 2) Traer el código nuevo
 git fetch origin
-git checkout test
-git pull --ff-only origin test
+git checkout IBE
+git pull --ff-only origin IBE
 
 # 3) Dependencias (sin cambios en 001–008; --frozen respeta uv.lock)
 uv sync --frozen
@@ -1004,7 +1004,7 @@ Si una actualización falla:
    sudo systemctl restart inventario-ibe.service
    ```
 
-   (Anota el commit y usa `git checkout test` para volver a la rama cuando se corrija.)
+   (Anota el commit y usa `git checkout IBE` para volver a la rama cuando se corrija.)
 
 2. **Restaurar la BD desde un backup** si los datos se dañaron o se quiere volver al
    estado previo (se pierden los cambios posteriores al backup):
