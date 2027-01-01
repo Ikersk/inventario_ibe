@@ -328,3 +328,60 @@ def test_modelos_de_bitacora_y_responsable_persisten(tmp_path: Path) -> None:
             sesion.rollback()
     finally:
         motor.dispose()
+
+
+def test_esquema_007_no_anade_tablas_ni_columnas(tmp_path: Path) -> None:
+    """La spec 007 no cambia el esquema: mismas tablas y columnas de la spec 004."""
+    ruta = tmp_path / "esquema_007.db"
+    init_db(ruta)
+
+    assert _tablas(ruta) == {
+        "reactivo",
+        "material_bibliografico",
+        "historial_cambio",
+        "responsable",
+    }
+    assert [nombre for nombre, *_ in _columnas(ruta, "reactivo")] == [
+        "id",
+        "zona",
+        "ubicacion",
+        "categoria",
+        "nombre",
+        "marca",
+        "formula",
+        "etiqueta",
+        "estado_fisico",
+        "cantidad",
+        "unidad",
+        "concentracion_valor",
+        "concentracion_unidad",
+        "recipiente",
+        "observaciones",
+        "nro_envases",
+        "nfpa_salud",
+        "nfpa_inflamabilidad",
+        "nfpa_reactividad",
+        "nfpa_especifico",
+        "stock_minimo",
+    ]
+    assert [nombre for nombre, *_ in _columnas(ruta, "material_bibliografico")] == [
+        "id",
+        "titulo",
+        "autor",
+        "categoria",
+        "codigo",
+        "estado_prestamo",
+    ]
+    assert [nombre for nombre, *_ in _columnas(ruta, "historial_cambio")] == [
+        "id",
+        "fecha_hora",
+        "responsable",
+        "tipo_accion",
+        "tipo_registro",
+        "nombre_registro",
+        "impacto",
+    ]
+    assert [nombre for nombre, *_ in _columnas(ruta, "responsable")] == [
+        "id",
+        "nombre",
+    ]

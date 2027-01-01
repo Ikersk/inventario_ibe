@@ -7,7 +7,17 @@ controles de la consulta y reciben datos y handlers primitivos.
 
 from __future__ import annotations
 
+from inventario_ibe.components.catalogo import (
+    ESTILOS_CATALOGO,
+    seccion_catalogos,
+)
 from inventario_ibe.components.data_table_shell import ColumnaTabla, data_table_shell
+from inventario_ibe.components.dialogos_gestion import (
+    ESTILOS_DIALOGOS_GESTION,
+    dialogo_eliminar_responsable,
+    dialogo_renombrar_catalogo,
+    dialogo_renombrar_responsable,
+)
 from inventario_ibe.components.ficha_detalle import ESTILOS_FICHA, ficha_detalle
 from inventario_ibe.components.filtros import (
     ESTILOS_FILTROS,
@@ -32,6 +42,7 @@ from inventario_ibe.components.dialogo_confirmacion import (
 )
 from inventario_ibe.components.esqueleto import (
     ESTILOS_ESQUELETO,
+    esqueleto_catalogos,
     esqueleto_historial,
     esqueleto_inventario,
 )
@@ -55,8 +66,10 @@ from inventario_ibe.components.nfpa_badge import nfpa_badge
 __all__ = [
     "ColumnaTabla",
     "ESTILOS_ALERTA_STOCK",
+    "ESTILOS_CATALOGO",
     "ESTILOS_DESCUENTO",
     "ESTILOS_DIALOGO_CONFIRMACION",
+    "ESTILOS_DIALOGOS_GESTION",
     "ESTILOS_EXTENSIBLE_SELECT",
     "ESTILOS_FICHA",
     "ESTILOS_FILTROS",
@@ -72,7 +85,11 @@ __all__ = [
     "cuerpo_descuento",
     "cuerpo_formulario",
     "dialogo_confirmacion",
+    "dialogo_eliminar_responsable",
     "dialogo_formulario",
+    "dialogo_renombrar_catalogo",
+    "dialogo_renombrar_responsable",
+    "esqueleto_catalogos",
     "esqueleto_historial",
     "esqueleto_inventario",
     "extensible_select",
@@ -86,6 +103,7 @@ __all__ = [
     "interruptor_solo_stock_bajo",
     "marca",
     "nfpa_badge",
+    "seccion_catalogos",
     "selector_ubicacion",
     "tarjeta_kpi",
 ]

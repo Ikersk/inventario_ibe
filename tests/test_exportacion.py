@@ -14,7 +14,11 @@ from pathlib import Path
 import pytest
 from openpyxl import load_workbook
 
-from inventario_ibe.consulta.formato import bloques_detalle_reactivo
+from inventario_ibe.consulta.formato import (
+    bloques_detalle_reactivo,
+    formatear_concentracion,
+    formatear_stock,
+)
 from inventario_ibe.gestion import exportacion
 from inventario_ibe.gestion.exportacion import (
     ALIAS_COLUMNAS_BIBLIOTECA,
@@ -163,6 +167,92 @@ def test_exportar_reactivos_incluye_columnas_de_ficha_mas_stock_y_alerta() -> No
     assert len(claves) == len(set(claves))
     assert {"Nombre", "Cantidad", "Unidad", "Stock mínimo", "Estado de alerta"} <= encabezados
     assert "Nombre" in etiquetas_ficha
+
+
+def test_exportar_e_importar_unidades_abiertas_y_ausentes_sin_conversion(
+    tmp_path: Path,
+) -> None:
+    from inventario_ibe.gestion.importacion import leer_lote
+
+    ruta = tmp_path / "unidades.xlsx"
+    filas = [
+        {
+            "nombre": "Reactivo con unidades abiertas",
+            "zona": "Nevera",
+            "cantidad": 2.5,
+            "unidad": "litros",
+            "concentracion_valor": 10.0,
+            "concentracion_unidad": " mg / mL ",
+            "stock_minimo": 1.25,
+        },
+        {
+            "nombre": "Reactivo con micro",
+            "zona": "Estantes",
+            "cantidad": 0.75,
+            "unidad": "µL",
+            "concentracion_valor": None,
+            "concentracion_unidad": "Puro",
+            "stock_minimo": None,
+        },
+        {
+            "nombre": "Reactivo sin unidades",
+            "zona": "Estantes",
+            "cantidad": 4.0,
+            "unidad": None,
+            "concentracion_valor": 3.0,
+            "concentracion_unidad": None,
+            "stock_minimo": 2.0,
+        },
+    ]
+    generar_libro(filas, COLUMNAS_REACTIVOS, "Reactivos", ruta)
+
+    libro = _abrir(ruta)
+    try:
+        hoja = libro["Reactivos"]
+        indices = {
+            clave: indice
+            for indice, (clave, _encabezado) in enumerate(COLUMNAS_REACTIVOS)
+        }
+
+        def celda(numero_fila: int, clave: str):
+            return hoja.cell(row=numero_fila, column=indices[clave] + 1).value
+
+        assert celda(2, "unidad") == "litros"
+        assert celda(2, "concentracion_unidad") == " mg / mL "
+        assert celda(2, "cantidad") == 2.5
+        assert isinstance(celda(2, "cantidad"), float)
+        assert celda(2, "stock_minimo") == 1.25
+        assert celda(3, "unidad") == "µL"
+        assert celda(3, "concentracion_unidad") == "Puro"
+        assert celda(4, "unidad") is None
+        assert celda(4, "concentracion_unidad") is None
+    finally:
+        libro.close()
+
+    resumen = leer_lote(ruta)
+    assert resumen.abortada_causa is None
+    assert resumen.avisos == 0
+    assert resumen.validas == 3
+    abierto, micro, sin_unidades = resumen.registros
+    assert abierto["unidad"] == "litros"
+    assert abierto["concentracion_unidad"] == "mg / mL"
+    assert abierto["cantidad"] == 2.5
+    assert abierto["concentracion_valor"] == 10.0
+    assert abierto["stock_minimo"] == 1.25
+    assert micro["unidad"] == "µL"
+    assert micro["concentracion_unidad"] == "Puro"
+    assert micro["concentracion_valor"] is None
+    assert sin_unidades["unidad"] is None
+    assert sin_unidades["concentracion_unidad"] is None
+    assert sin_unidades["cantidad"] == 4.0
+    assert sin_unidades["concentracion_valor"] == 3.0
+    assert sin_unidades["observaciones"] is None
+
+    # La presentación tampoco convierte ni inventa unidades ausentes.
+    assert formatear_stock(2.5, "litros", None) == "2.5 litros"
+    assert formatear_stock(4.0, None, None) == "4"
+    assert formatear_concentracion(10.0, "mg / mL") == "10 mg / mL"
+    assert formatear_concentracion(None, None) == "Sin dato"
 
 
 def test_exportar_biblioteca_escribe_columnas_y_conteos(tmp_path: Path) -> None:

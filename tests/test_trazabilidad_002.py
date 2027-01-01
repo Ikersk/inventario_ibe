@@ -104,7 +104,8 @@ MATRIZ: dict[str, dict[str, tuple[object, ...]]] = {
         "pruebas": _p(
             "test_filtros.py",
             "test_agregados_reactivos_devuelve_total_y_tres_zonas",
-            "test_agregados_reactivos_incluye_zonas_en_cero",
+            "test_agregados_reactivos_solo_incluye_zonas_presentes",
+            "test_agregados_reactivos_orden_canonico_zonas_nuevas_y_tildes",
             "test_agregados_reactivos_no_dependen_de_filtros",
         ),
         "evidencias": ("E-UI-01",),
@@ -137,6 +138,8 @@ MATRIZ: dict[str, dict[str, tuple[object, ...]]] = {
             "test_filtros.py",
             "test_opciones_ubicacion_agrupadas_por_zona_y_ordenadas",
             "test_opciones_ubicacion_etiqueta_meson_coincidente",
+            "test_opciones_ubicacion_etiqueta_coincidencia_otras_zonas_y_tildes",
+            "test_opciones_ubicacion_ubicacion_repetida_en_dos_zonas",
             "test_opciones_ubicacion_ignora_ausentes_y_no_depende_de_filtros",
         ),
         "evidencias": ("E-UI-03",),
@@ -233,6 +236,17 @@ MATRIZ: dict[str, dict[str, tuple[object, ...]]] = {
             "test_restablecer_y_estado_inicial",
             "test_aplicar_tarjeta_zona_activa_vuelve_a_total",
             "test_seleccionar_ubicacion_activa_zona_y_todas_no_la_cambia",
+            "test_hay_filtros_activos_reactivos_criterio",
+            "test_hay_filtros_activos_biblioteca_criterio",
+        )
+        + _p(
+            "test_estado_catalogos.py",
+            "test_estado_catalogos_hay_filtros",
+        )
+        + _p(
+            "test_pulido_interfaz.py",
+            "test_boton_limpiar_filtros_con_habilitado_y_etiqueta_accesible",
+            "test_paginas_barra_filtros_con_limpiar_habilitado_y_nombres_accesibles_unicos",
         ),
         "evidencias": ("E-UI-02", "E-UI-09"),
     },

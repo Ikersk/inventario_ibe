@@ -20,12 +20,18 @@ ARCHIVO_FICHA = COMPONENTES / "ficha_detalle.py"
 ARCHIVO_DIALOGO = COMPONENTES / "dialogo_confirmacion.py"
 ARCHIVO_IMPORTAR = COMPONENTES / "importar.py"
 ARCHIVO_FORMULARIO = COMPONENTES / "formulario.py"
+ARCHIVO_FILTROS = COMPONENTES / "filtros.py"
+ARCHIVO_LAYOUT = COMPONENTES / "layout.py"
 ARCHIVO_DESCUENTO = COMPONENTES / "descuento.py"
 ARCHIVO_TABLA = COMPONENTES / "data_table_shell.py"
 ARCHIVO_ESQUELETO = COMPONENTES / "esqueleto.py"
+ARCHIVO_CATALOGO = COMPONENTES / "catalogo.py"
+ARCHIVO_DIALOGOS_GESTION = COMPONENTES / "dialogos_gestion.py"
 ARCHIVO_ESTADO = RAIZ / "inventario_ibe" / "estado.py"
 PAGINA_REACTIVOS = RAIZ / "inventario_ibe" / "paginas" / "reactivos.py"
 PAGINA_BIBLIOTECA = RAIZ / "inventario_ibe" / "paginas" / "biblioteca.py"
+PAGINA_CATALOGOS = RAIZ / "inventario_ibe" / "paginas" / "catalogos.py"
+PAGINA_CONSULTA = RAIZ / "inventario_ibe" / "paginas" / "consulta.py"
 
 
 def _modulos_importados(ruta: Path) -> set[str]:
@@ -656,15 +662,24 @@ def test_selector_responsable_sin_estado_duplicado_y_agregar_apilado() -> None:
         assert prohibido not in fuente, (
             f"No debe quedar {prohibido!r} en perfil_responsable.py"
         )
-    # El alta es una fila compacta (campo flexible + botón secundario sin acento).
+    # El alta se apila en columna (campo a ancho completo + botón secundario debajo).
     alta = fuente.split("perfil-responsable-alta", 1)[1]
-    assert '"flex_direction": "row"' in alta or "flex-direction: row" in alta
+    assert '"flex_direction": "column"' in alta or "flex-direction: column" in alta
+    assert '"align_items": "stretch"' in alta or "align-items: stretch" in alta
+    assert '"flex_direction": "row"' not in alta
+    assert "flex-direction: row" not in alta
     boton = fuente.split("perfil-responsable-boton", 1)[1].split(
         "perfil-responsable-error", 1
     )[0]
     assert "_VAR_ACENTO" not in boton
     assert "_VAR_TEXTO_SOBRE_ACENTO" not in boton
     assert "background_color" in boton or "background-color" in boton
+    # Popover con ancho mínimo de 260 px y fila de acciones compactas en una línea.
+    assert "min-width: min(260px, calc(100vw - 1.5rem)) !important;" in fuente
+    assert "width: min(20rem, calc(100vw - 1.5rem)) !important;" in fuente
+    assert "flex-wrap: nowrap;" in fuente
+    assert '"pencil"' in fuente
+    assert '"trash"' in fuente
 
 
 def test_grupo_interruptores_en_filtros_y_reactivos() -> None:
@@ -793,6 +808,147 @@ def test_cada_vista_mantiene_un_unico_boton_primario() -> None:
     assert '"Nuevo"' not in barra_historial
 
 
+def test_dialogo_confirmacion_contenido_opcional_entre_descripcion_y_error() -> None:
+    fuente = ARCHIVO_DIALOGO.read_text(encoding="utf-8")
+    assert "contenido: Any = None" in fuente
+    assert "contenido_visible = rx.fragment() if contenido is None else contenido" in fuente
+    contenido = fuente.split("rx.alert_dialog.content(", 1)[1]
+    pos_descripcion = contenido.index("rx.alert_dialog.description(")
+    pos_contenido = contenido.index("contenido_visible")
+    pos_error = contenido.index("error_visible")
+    assert pos_descripcion < pos_contenido < pos_error
+    assert "var(--tema-altura-control-movil, 44px)" in fuente
+    assert "@media (max-width: 768px)" in fuente
+
+
+def test_dialogos_de_responsable_devuelven_foco_al_chip_si_origen_desaparece() -> None:
+    """RF-28/RF-30/RNF-4: si el botón del popover se desmonta, el foco cae al chip."""
+    base = ARCHIVO_DIALOGO.read_text(encoding="utf-8")
+    assert 'foco_respaldo: str = ""' in base
+    assert "def _js_devolver_foco(" in base
+    assert "_js_devolver_foco(foco_respaldo)" in base
+    assert "document.activeElement" in base
+    assert "el !== document.body" in base
+    assert "document.contains(el)" in base
+    assert "document.querySelectorAll(respaldo)" in base
+    assert "getBoundingClientRect().width > 0" in base
+    assert "nodo.focus()" in base
+    assert "if (!respaldo) { return; }" in base
+
+    gestion = ARCHIVO_DIALOGOS_GESTION.read_text(encoding="utf-8")
+    assert "SELECTOR_FOCO_CHIP_RESPONSABLE" in gestion
+    assert "#responsable-sidebar-chip" in gestion
+    assert "#responsable-drawer-chip" in gestion
+    renombrar = gestion.split("def dialogo_renombrar_responsable(", 1)[1].split(
+        "\ndef ", 1
+    )[0]
+    eliminar = gestion.split("def dialogo_eliminar_responsable(", 1)[1].split(
+        "\ndef ", 1
+    )[0]
+    for bloque in (renombrar, eliminar):
+        assert "foco_respaldo=SELECTOR_FOCO_CHIP_RESPONSABLE" in bloque
+    # Los diálogos existentes de la base conservan el valor por defecto sin respaldo.
+    assert gestion.count("foco_respaldo=") == 2
+
+
+def test_dialogos_de_gestion_sobre_base_con_foco_y_movil() -> None:
+    fuente = ARCHIVO_DIALOGOS_GESTION.read_text(encoding="utf-8")
+    for fragmento in (
+        "from inventario_ibe.components.dialogo_confirmacion import dialogo_confirmacion",
+        "dialogo_confirmacion(",
+        "abierto=abierto",
+        "on_cancelar=on_cancelar",
+        "on_confirmar=",
+        "error=error",
+        "contenido=",
+        "rx.input(",
+        "aria-label",
+        "var(--tema-anillo-foco, #1D4E89)",
+        "var(--tema-altura-control-escritorio, 36px)",
+        "var(--tema-altura-control-movil, 44px)",
+        "@media (max-width: 768px)",
+        "focus-visible",
+    ):
+        assert fragmento in fuente, f"Falta {fragmento!r} en dialogos_gestion.py"
+    assert "rx.dialog.root" not in fuente
+    assert "rx.alert_dialog.root" not in fuente
+    for modulo in _modulos_importados(ARCHIVO_DIALOGOS_GESTION):
+        if modulo.startswith("inventario_ibe"):
+            assert modulo == "inventario_ibe.components.dialogo_confirmacion", (
+                "dialogos_gestion.py solo puede usar dialogo_confirmacion como "
+                f"componente del proyecto; importa {modulo}"
+            )
+
+
+def test_esqueleto_catalogos_coherente_y_sin_salto() -> None:
+    """T12/RF-5: el esqueleto reproduce la barra de pestañas y las filas compactas."""
+    fuente = ARCHIVO_ESQUELETO.read_text(encoding="utf-8")
+    for fragmento in (
+        "def esqueleto_catalogos(",
+        "Cargando los catálogos…",
+        "TEXTO_CARGANDO_CATALOGOS",
+        "for _ in range(8)",
+        "esqueleto-catalogo-pestanas",
+        "esqueleto-catalogo-pestana",
+        "esqueleto-catalogo-panel",
+        "esqueleto-catalogo-fila",
+        "flex_wrap",
+        "aria-live",
+        'role="status"',
+        "sr-only",
+        "var(--tema-",
+        "@media (max-width: 768px)",
+        "min_height",
+    ):
+        assert fragmento in fuente, f"Falta {fragmento!r} en esqueleto.py"
+    assert "animation" not in fuente
+    assert "gradient" not in fuente
+    # La rejilla de ocho paneles simultáneos queda sustituida por pestañas.
+    assert "repeat(auto-fit, minmax(min(100%, 20rem), 1fr))" not in fuente
+    assert "esqueleto-catalogos-rejilla" not in fuente
+    # Barras de pestaña y panel con las mismas dimensiones y envoltura que la
+    # vista real (sin salto medible en escritorio ni en móvil).
+    bloque_pestanas = fuente.split("def _pestanas_catalogo_esqueleto(", 1)[1].split(
+        "\ndef ", 1
+    )[0]
+    assert 'alto="2.5rem"' in bloque_pestanas
+    for ancho in ("4.75rem", "6.75rem", "11.875rem", "16.75rem", "6.95rem", "9.95rem", "10.6rem", "12.95rem"):
+        assert f'"{ancho}"' in fuente
+    panel_esqueleto = fuente.split("def _panel_catalogo_esqueleto(", 1)[1].split(
+        "\ndef esqueleto_catalogos(", 1
+    )[0]
+    assert "esqueleto-catalogo-titulo" in panel_esqueleto
+    assert '"padding_bottom": "var(--tema-espaciado-8, 8px)"' in panel_esqueleto
+    assert '"border_bottom"' in panel_esqueleto
+    assert '"min_height"' not in panel_esqueleto
+
+    catalogo = ARCHIVO_CATALOGO.read_text(encoding="utf-8")
+    for fragmento in (
+        "esqueleto_catalogos()",
+        "rx.tabs.root(",
+        "rx.tabs.list(",
+        "rx.tabs.trigger(",
+        "rx.tabs.content(",
+        "catalogo-pestana",
+        "catalogo-pestanas",
+        "catalogo-panel",
+    ):
+        assert fragmento in catalogo, f"Falta {fragmento!r} en catalogo.py"
+    assert "repeat(auto-fit, minmax(min(100%, 20rem), 1fr))" not in catalogo
+    # Misma caja, relleno y radios en el panel real y el esqueleto (sin salto).
+    for comun in (
+        "var(--tema-espaciado-12, 12px)",
+        "var(--tema-espaciado-8, 8px)",
+        "var(--tema-radio-control, 6px)",
+        "var(--tema-superficie,",
+        "var(--tema-borde,",
+        "flex_wrap",
+    ):
+        assert comun in fuente and comun in catalogo, (
+            f"El esqueleto y la vista real deben compartir {comun!r}"
+        )
+
+
 def test_importar_no_importa_logica_de_negocio_ni_bd() -> None:
     modulos = _modulos_importados(ARCHIVO_IMPORTAR)
     for prohibido in (
@@ -808,3 +964,290 @@ def test_importar_no_importa_logica_de_negocio_ni_bd() -> None:
                 f"importar.py no debe importar {modulo}"
             )
     assert "inventario_ibe.estado" in modulos
+
+
+def test_boton_limpiar_filtros_con_habilitado_y_etiqueta_accesible() -> None:
+    """T7/RF-26: el botón admite habilitado nativo y nombre accesible único."""
+    fuente = ARCHIVO_FILTROS.read_text(encoding="utf-8")
+    arbol = ast.parse(fuente)
+    funcion = next(
+        nodo
+        for nodo in arbol.body
+        if isinstance(nodo, ast.FunctionDef) and nodo.name == "boton_limpiar_filtros"
+    )
+    argumentos = {arg.arg: arg for arg in funcion.args.kwonlyargs}
+    assert {"etiqueta", "habilitado", "etiqueta_accesible"} <= set(argumentos)
+    valores = {
+        arg.arg: default
+        for arg, default in zip(funcion.args.kwonlyargs, funcion.args.kw_defaults)
+    }
+    assert isinstance(valores["habilitado"], ast.Constant)
+    assert valores["habilitado"].value is True
+    assert isinstance(valores["etiqueta_accesible"], ast.Constant)
+    assert valores["etiqueta_accesible"].value is None
+    bloque = fuente.split("def boton_limpiar_filtros(", 1)[1]
+    for fragmento in (
+        'etiqueta: str = "Limpiar filtros"',
+        "habilitado",
+        "etiqueta_accesible",
+        "disabled",
+        "aria-label",
+        "var(--tema-altura-control-escritorio, 36px)",
+    ):
+        assert fragmento in bloque, f"Falta {fragmento!r} en boton_limpiar_filtros"
+    assert "var(--tema-" in fuente
+    assert ".filtro-boton:disabled" in fuente
+    assert "cursor: not-allowed" in fuente
+    # Llamadas heredadas sin opciones siguen siendo válidas: ambos son opcionales.
+    assert funcion.args.kwonlyargs[-1].arg == "etiqueta_accesible"
+    assert all(
+        default is not None
+        for default in funcion.args.kw_defaults[:2]
+    )
+
+
+def test_layout_nav_incluye_catalogos_sin_contador() -> None:
+    """T7/T12/RF-1: «Catálogos» en la navegación, sin contador y con estado activo homogéneo."""
+    fuente = ARCHIVO_LAYOUT.read_text(encoding="utf-8")
+    assert "from inventario_ibe.consulta.filtros import SECCION_CATALOGOS" in fuente
+    bloque = fuente.split("def navegacion_secciones(", 1)[1].split("\ndef ", 1)[0]
+    assert '"Catálogos"' in bloque
+    assert bloque.count("_boton_seccion(") == 4
+    assert "SECCION_CATALOGOS" in bloque
+    assert "mostrar_conteo=False" in bloque
+    boton = fuente.split("def _boton_seccion(", 1)[1].split("\ndef ", 1)[0]
+    assert "mostrar_conteo" in boton
+    assert "if mostrar_conteo:" in boton
+    assert 'class_name="layout-boton-seccion"' in boton
+    assert '"aria-current": rx.cond(activa, "page", "false")' in boton
+    # El estado activo vive en una regla CSS compartida por las cuatro secciones,
+    # no en estilos condicionales por botón que puedan divergir.
+    assert '"border_color": rx.cond(activa' not in boton
+    assert '"background_color": rx.cond(activa' not in boton
+    assert '"color": rx.cond(activa' not in boton
+    assert '.layout-boton-seccion[aria-current="page"] {' in fuente
+    assert 'html.dark .layout-boton-seccion[aria-current="page"] {' in fuente
+    for variable in (
+        "var(--tema-acento, #1D4E89)",
+        "var(--tema-acento-suave, #DDE4ED)",
+        "var(--tema-acento-fuerte, #1C4A82)",
+        "var(--tema-superficie-hover, #E2E8F0)",
+        "var(--tema-texto-principal, #0F172A)",
+        "var(--tema-anillo-foco, #1D4E89)",
+    ):
+        assert variable in fuente, f"Falta {variable!r} en layout.py"
+    sidebar = fuente.split("def barra_lateral(", 1)[1].split("\ndef ", 1)[0]
+    drawer = fuente.split("def drawer_movil(", 1)[1].split("\ndef ", 1)[0]
+    assert "navegacion_secciones(" in sidebar
+    assert "navegacion_secciones(" in drawer
+
+
+def test_sidebar_estado_activo_compartido_en_claro_y_oscuro_sin_reglas_de_seccion() -> None:
+    """T12/RF-1/RNF-4: una sola regla activa para las cuatro secciones en ambos modos."""
+    fuente = ARCHIVO_LAYOUT.read_text(encoding="utf-8")
+    bloque = fuente.split(".layout-boton-seccion {", 1)[1].split(
+        ".layout-boton-menu", 1
+    )[0]
+    assert bloque.count('[aria-current="page"]') == 2
+    assert '.layout-boton-seccion[aria-current="page"] {' in bloque
+    assert 'html.dark .layout-boton-seccion[aria-current="page"] {' in bloque
+    assert "Catálogos" not in bloque
+    assert "layout-boton-seccion-" not in bloque
+    claro = bloque.split('.layout-boton-seccion[aria-current="page"] {', 1)[1].split(
+        "\n}}", 1
+    )[0]
+    oscuro = bloque.split(
+        'html.dark .layout-boton-seccion[aria-current="page"] {', 1
+    )[1].split("\n}}", 1)[0]
+    for propiedad in ("border-color", "background-color", "color"):
+        assert propiedad in claro and propiedad in oscuro
+    for variable in ("_TEMA_ACENTO", "_TEMA_ACENTO_SUAVE", "_TEMA_ACENTO_FUERTE"):
+        assert variable in claro
+    for variable in ("_TEMA_ACENTO", "_TEMA_SUPERFICIE_HOVER", "_TEMA_TEXTO_PRINCIPAL"):
+        assert variable in oscuro
+
+
+def test_layout_propaga_callbacks_de_responsable_en_ambas_instancias() -> None:
+    """T7/RF-27: los callbacks de renombrar/eliminar llegan al popover en sidebar y drawer."""
+    fuente = ARCHIVO_LAYOUT.read_text(encoding="utf-8")
+    sidebar = fuente.split("def barra_lateral(", 1)[1].split("\ndef ", 1)[0]
+    drawer = fuente.split("def drawer_movil(", 1)[1].split("\ndef ", 1)[0]
+    for bloque in (sidebar, drawer):
+        assert "on_renombrar_responsable" in bloque
+        assert "on_eliminar_responsable" in bloque
+        assert "on_renombrar=on_renombrar_responsable" in bloque
+        assert "on_eliminar=on_eliminar_responsable" in bloque
+        assert "_abierto_para_instancia(" in bloque
+    estructura = fuente.split("def estructura_consulta(", 1)[1]
+    assert "on_renombrar_responsable=on_renombrar_responsable" in estructura
+    assert "on_eliminar_responsable=on_eliminar_responsable" in estructura
+
+
+def test_formulario_unidades_son_extensibles_con_sin_unidad() -> None:
+    """T7/RF-20: unidad y unidad de concentración son desplegables extensibles."""
+    fuente = ARCHIVO_FORMULARIO.read_text(encoding="utf-8")
+    assert "UNIDADES_CANTIDAD" not in fuente
+    assert "UNIDADES_CONCENTRACION" not in fuente
+    bloque = fuente.split("def _campos_reactivo(", 1)[1].split("\ndef ", 1)[0]
+    compacto = "".join(bloque.split())
+    assert '_campo_extensible("unidad"' in compacto
+    assert '_campo_extensible("concentracion_unidad"' in compacto
+    assert "EstadoConsulta.catalogo_unidades_cantidad" in bloque
+    assert "EstadoConsulta.catalogo_unidades_concentracion" in bloque
+    assert bloque.count('placeholder="Sin unidad"') == 2
+    assert '_select_fijo("unidad"' not in compacto
+    assert '_select_fijo("concentracion_unidad"' not in compacto
+    assert 'id_prefijo="formulario-unidad"' in compacto
+    assert 'id_prefijo="formulario-concentracion-unidad"' in compacto
+    assert "+ Agregar nuevo…" in fuente
+
+
+def test_paginas_barra_filtros_con_limpiar_habilitado_y_nombres_accesibles_unicos() -> None:
+    """T8/RF-26: «Limpiar filtros» en la barra (solo con filtro activo) y estado vacío con nombres propios."""
+    casos = (
+        (PAGINA_REACTIVOS, "Reactivos", "hay_filtros_reactivos", "limpiar_filtros_reactivos"),
+        (PAGINA_BIBLIOTECA, "Biblioteca", "hay_filtros_biblioteca", "limpiar_filtros_biblioteca"),
+    )
+    for ruta, nombre, bandera, handler in casos:
+        fuente = ruta.read_text(encoding="utf-8")
+        panel = fuente.split("def _panel_filtros(", 1)[1].split("\ndef ", 1)[0]
+        assert "boton_limpiar_filtros(" in panel, f"Falta el botón en la barra de {ruta.name}"
+        assert panel.count("boton_limpiar_filtros(") == 1
+        assert f"EstadoConsulta.{handler}" in panel
+        assert f"habilitado=EstadoConsulta.{bandera}" in panel
+        assert f'etiqueta_accesible="Limpiar filtros de {nombre}"' in panel
+        # La acción de la barra solo se muestra con filtros activos y no reserva línea ni espacio.
+        assert "rx.cond(" in panel, (
+            f"La barra de {ruta.name} debe condicionar «Limpiar filtros» a filtros activos"
+        )
+        assert panel.index("rx.cond(") < panel.index("boton_limpiar_filtros(")
+        bloque_cond = panel.split("rx.cond(", 1)[1]
+        assert bloque_cond.lstrip().startswith(f"EstadoConsulta.{bandera},"), (
+            f"El cond de la barra de {ruta.name} debe evaluar {bandera}"
+        )
+        assert "rx.fragment()" in bloque_cond, (
+            f"Sin filtros activos la barra de {ruta.name} no debe renderizar nada"
+        )
+        assert bloque_cond.index("boton_limpiar_filtros(") < bloque_cond.index(
+            "rx.fragment()"
+        )
+
+        tabla = fuente.split("def _tabla_", 1)[1].split("\ndef ", 1)[0]
+        assert "accion_vacio=rx.cond(" in tabla, (
+            f"El estado vacío de {ruta.name} debe condicionarse a los filtros activos"
+        )
+        assert f"EstadoConsulta.{bandera}" in tabla
+        assert f"EstadoConsulta.{handler}" in tabla
+        assert (
+            f'etiqueta_accesible="Limpiar filtros del estado vacío de {nombre}"'
+            in tabla
+        ), f"Falta el nombre accesible propio del estado vacío en {ruta.name}"
+        assert "rx.fragment()" in tabla
+        # Los dos nombres accesibles no se repiten entre sí ni con el texto visible.
+        etiqueta_barra = f"Limpiar filtros de {nombre}"
+        etiqueta_vacio = f"Limpiar filtros del estado vacío de {nombre}"
+        assert etiqueta_barra != etiqueta_vacio
+        assert etiqueta_barra != "Limpiar filtros"
+        assert etiqueta_vacio != "Limpiar filtros"
+
+    # El estado vacío ya no usa la llamada sin nombre accesible propio.
+    for ruta in (PAGINA_REACTIVOS, PAGINA_BIBLIOTECA):
+        fuente = ruta.read_text(encoding="utf-8")
+        assert "accion_vacio=boton_limpiar_filtros(" not in fuente
+
+
+def test_pagina_catalogos_monta_seccion_con_estados_y_handlers() -> None:
+    """T8/RF-1, RF-5, RF-7: página «Catálogos» con título, carga, error y montaje del componente."""
+    assert PAGINA_CATALOGOS.is_file(), "Falta inventario_ibe/paginas/catalogos.py"
+    fuente = PAGINA_CATALOGOS.read_text(encoding="utf-8")
+    for fragmento in (
+        "from inventario_ibe.components.catalogo import seccion_catalogos",
+        "from inventario_ibe.components.esqueleto import esqueleto_catalogos",
+        "from inventario_ibe.components.layout import titulo_seccion",
+        'titulo_seccion("Catálogos")',
+        "esqueleto_catalogos()",
+        "seccion_catalogos(",
+        "EstadoConsulta.catalogos_vista",
+        "EstadoConsulta.catalogos_cargado",
+        "EstadoConsulta.catalogos_error",
+        "EstadoConsulta.reintentar_catalogos",
+        "EstadoConsulta.abrir_renombrado_catalogo",
+        "def contenido(",
+    ):
+        assert fragmento in fuente, f"Falta {fragmento!r} en paginas/catalogos.py"
+
+
+def test_consulta_integra_catalogos_y_dialogos_de_gestion_en_raiz() -> None:
+    """T8/RF-1, RF-8, RF-27, RF-28, RF-30: rama de sección, diálogos y props de layout."""
+    fuente = PAGINA_CONSULTA.read_text(encoding="utf-8")
+    for fragmento in (
+        "from inventario_ibe.components.dialogos_gestion import",
+        "from inventario_ibe.paginas.catalogos import contenido as contenido_catalogos",
+        "SECCION_CATALOGOS",
+        "contenido_catalogos()",
+        "contenido_reactivos()",
+        "contenido_biblioteca()",
+        "contenido_historial()",
+        "dialogo_renombrar_catalogo(",
+        "EstadoConsulta.renombrado_catalogo_abierto",
+        "EstadoConsulta.renombrado_catalogo_etiqueta",
+        "EstadoConsulta.renombrado_catalogo_valor_actual",
+        "EstadoConsulta.renombrado_catalogo_valor_nuevo",
+        "EstadoConsulta.renombrado_catalogo_total",
+        "EstadoConsulta.cambiar_valor_nuevo_catalogo",
+        "EstadoConsulta.confirmar_renombrado_catalogo",
+        "EstadoConsulta.cancelar_renombrado_catalogo",
+        "EstadoConsulta.renombrado_catalogo_error",
+        "dialogo_renombrar_responsable(",
+        "EstadoConsulta.responsable_renombrar_abierto",
+        "EstadoConsulta.responsable_a_renombrar",
+        "EstadoConsulta.responsable_nombre_nuevo",
+        "EstadoConsulta.cambiar_nombre_nuevo_responsable",
+        "EstadoConsulta.confirmar_renombrar_responsable",
+        "EstadoConsulta.cancelar_renombrar_responsable",
+        "EstadoConsulta.responsable_renombrar_error",
+        "dialogo_eliminar_responsable(",
+        "EstadoConsulta.responsable_eliminar_abierto",
+        "EstadoConsulta.responsable_eliminar_mensaje",
+        "EstadoConsulta.confirmar_eliminar_responsable",
+        "EstadoConsulta.cancelar_eliminar_responsable",
+        "EstadoConsulta.responsable_eliminar_error",
+        "on_renombrar_responsable=EstadoConsulta.abrir_renombrar_responsable",
+        "on_eliminar_responsable=EstadoConsulta.abrir_eliminar_responsable",
+    ):
+        assert fragmento in fuente, f"Falta {fragmento!r} en paginas/consulta.py"
+
+    # Los tres diálogos de gestión se montan en la raíz, junto a los existentes.
+    cuerpo_consulta = fuente.split("def consulta(", 1)[1]
+    posicion_retorno = cuerpo_consulta.index("return estructura_consulta(")
+    raiz = cuerpo_consulta[:posicion_retorno]
+    for dialogo in (
+        "dialogo_confirmacion(",
+        "importar()",
+        "dialogo_renombrar_catalogo(",
+        "dialogo_renombrar_responsable(",
+        "dialogo_eliminar_responsable(",
+    ):
+        assert dialogo in raiz, f"{dialogo} debe montarse en la raíz de consulta()"
+    assert cuerpo_consulta.index("contenido_catalogos()") < posicion_retorno
+
+
+def test_paginas_y_consulta_se_construyen_sin_errores() -> None:
+    """T8: las páginas y la consulta se importan y construyen sin errores en Reflex."""
+    from inventario_ibe.paginas import (
+        biblioteca as pagina_biblioteca,
+        catalogos as pagina_catalogos,
+        consulta as pagina_consulta,
+        historial as pagina_historial,
+        reactivos as pagina_reactivos,
+    )
+
+    for modulo in (
+        pagina_catalogos,
+        pagina_reactivos,
+        pagina_biblioteca,
+        pagina_historial,
+    ):
+        componente = modulo.contenido()
+        assert componente is not None
+    assert pagina_consulta.consulta() is not None

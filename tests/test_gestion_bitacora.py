@@ -13,6 +13,8 @@ from pathlib import Path
 from inventario_ibe.gestion import bitacora
 from inventario_ibe.gestion.bitacora import (
     TIPOS_ACCION,
+    datos_entrada_catalogo,
+    impacto_catalogo,
     impacto_creacion,
     impacto_descuento,
     impacto_edicion,
@@ -20,6 +22,7 @@ from inventario_ibe.gestion.bitacora import (
     impacto_importacion,
     instantanea,
 )
+from inventario_ibe.gestion.catalogos import definicion_catalogo
 
 FECHA = datetime(2026, 1, 2, 3, 4, 5)
 OTRA_FECHA = datetime(2026, 12, 31, 23, 59, 58)
@@ -29,11 +32,66 @@ def test_tipos_de_accion_son_una_lista_cerrada_en_espanol() -> None:
     assert TIPOS_ACCION == (
         "creación",
         "edición",
+        "edición de catálogo",
         "descuento",
         "eliminación",
         "importación",
     )
     assert len(set(TIPOS_ACCION)) == len(TIPOS_ACCION)
+    # No existe un tipo de acción para borrar valores de catálogo (RF-4, RF-7).
+    assert all("eliminación de catálogo" != tipo for tipo in TIPOS_ACCION)
+
+
+def test_impacto_catalogo_incluye_grafias_y_entidad_singular_o_plural() -> None:
+    zona = definicion_catalogo("zona")
+    biblioteca = definicion_catalogo("categoria_biblioteca")
+    assert zona is not None and biblioteca is not None
+
+    assert impacto_catalogo(zona, "nevera", "Nevera", 263) == (
+        "Valor anterior: «nevera» · Valor nuevo: «Nevera» · "
+        "263 reactivos actualizados"
+    )
+    assert impacto_catalogo(zona, "nevera", "Nevera", 1) == (
+        "Valor anterior: «nevera» · Valor nuevo: «Nevera» · "
+        "1 reactivo actualizado"
+    )
+    assert impacto_catalogo(biblioteca, "Biología celular", "Biología", 12) == (
+        "Valor anterior: «Biología celular» · Valor nuevo: «Biología» · "
+        "12 materiales bibliográficos actualizados"
+    )
+    assert impacto_catalogo(biblioteca, "Biología celular", "Biología", 1) == (
+        "Valor anterior: «Biología celular» · Valor nuevo: «Biología» · "
+        "1 material bibliográfico actualizado"
+    )
+
+
+def test_datos_entrada_catalogo_tiene_los_campos_de_rf_12() -> None:
+    zona = definicion_catalogo("zona")
+    biblioteca = definicion_catalogo("categoria_biblioteca")
+    assert zona is not None and biblioteca is not None
+
+    entrada = datos_entrada_catalogo(zona, "nevera", "Nevera", 263)
+
+    assert entrada == {
+        "tipo_accion": "edición de catálogo",
+        "tipo_registro": "catálogo",
+        "nombre_registro": "Zona: nevera",
+        "impacto": (
+            "Valor anterior: «nevera» · Valor nuevo: «Nevera» · "
+            "263 reactivos actualizados"
+        ),
+    }
+    assert "eliminación" not in entrada["tipo_accion"].lower()
+
+    entrada_biblioteca = datos_entrada_catalogo(
+        biblioteca, "Biología celular", "Biología", 12
+    )
+    assert entrada_biblioteca["nombre_registro"] == (
+        "Categoría de material bibliográfico: Biología celular"
+    )
+    assert entrada_biblioteca["tipo_registro"] == "catálogo"
+    assert entrada_biblioteca["tipo_accion"] == "edición de catálogo"
+    assert "12 materiales bibliográficos actualizados" in entrada_biblioteca["impacto"]
 
 
 def test_impacto_creacion_lista_valores_guardados_y_usa_hoy_por_parametro() -> None:

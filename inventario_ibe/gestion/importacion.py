@@ -27,6 +27,7 @@ from pathlib import Path
 
 from openpyxl import load_workbook
 
+from inventario_ibe.gestion.catalogos import es_puro_unidad
 from inventario_ibe.gestion.duplicados import Duplicado, detectar_duplicados
 from inventario_ibe.gestion.exportacion import (
     ALIAS_COLUMNAS_BIBLIOTECA,
@@ -37,8 +38,6 @@ from inventario_ibe.gestion.exportacion import (
 from inventario_ibe.gestion.validacion import (
     validar_estado_fisico,
     validar_nivel_nfpa,
-    validar_unidad_cantidad,
-    validar_unidad_concentracion,
 )
 from inventario_ibe.ingesta.limpieza import (
     normalizar_estado_fisico,
@@ -108,11 +107,10 @@ _CAMPOS_BIBLIOTECA: tuple[str, ...] = tuple(
 )
 
 #: Orden estable de etiquetas para los valores no conformes en observaciones.
+#: Las unidades son catálogo abierto y nunca se marcan como no conformes.
 ETIQUETAS_NO_CONFORMES: tuple[tuple[str, str], ...] = (
     ("cantidad", "Cantidad"),
-    ("unidad", "Unidad"),
     ("concentracion_valor", "Concentración"),
-    ("concentracion_unidad", "Unidad de concentración"),
     ("stock_minimo", "Stock mínimo"),
     ("nro_envases", "Envases"),
     ("nfpa_salud", "NFPA salud"),
@@ -371,22 +369,13 @@ def _procesar_reactivos(
             else:
                 no_conformes["estado_fisico"] = estado_texto
 
-        # Unidades fijas.
-        unidad = _leer_texto(fila, mapa, "unidad")
-        if unidad is not None:
-            originales["unidad"] = unidad
-            if validar_unidad_cantidad(unidad) is None:
-                registro["unidad"] = unidad
-            else:
-                no_conformes["unidad"] = unidad
-
-        unidad_concentracion = _leer_texto(fila, mapa, "concentracion_unidad")
-        if unidad_concentracion is not None:
-            originales["concentracion_unidad"] = unidad_concentracion
-            if validar_unidad_concentracion(unidad_concentracion) is None:
-                registro["concentracion_unidad"] = unidad_concentracion
-            else:
-                no_conformes["concentracion_unidad"] = unidad_concentracion
+        # Unidades abiertas: texto normalizado (recorte y colapso de espacios);
+        # una celda vacía o solo con espacios es unidad ausente (RF-24).
+        for campo in ("unidad", "concentracion_unidad"):
+            unidad = _leer_texto(fila, mapa, campo)
+            if unidad is not None:
+                originales[campo] = unidad
+            registro[campo] = unidad
 
         # Cantidades numéricas simples.
         for campo in _CAMPOS_NUMERICOS:
@@ -423,9 +412,9 @@ def _procesar_reactivos(
             else:
                 registro[campo] = nivel
 
-        # «Puro» no admite valor numérico de concentración.
+        # «Puro» (detectado por su texto normalizado) no admite valor numérico.
         if (
-            registro["concentracion_unidad"] == "Puro"
+            es_puro_unidad(registro["concentracion_unidad"])
             and registro["concentracion_valor"] is not None
         ):
             original = originales.get("concentracion_valor")

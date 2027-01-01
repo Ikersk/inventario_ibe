@@ -305,6 +305,24 @@ def _panel_filtros() -> rx.Component:
             placeholder="Buscar por título, autor o código…",
             id_input="busqueda-biblioteca",
         ),
+        rx.cond(
+            EstadoConsulta.hay_filtros_biblioteca,
+            rx.el.div(
+                boton_limpiar_filtros(
+                    EstadoConsulta.limpiar_filtros_biblioteca,
+                    habilitado=EstadoConsulta.hay_filtros_biblioteca,
+                    etiqueta_accesible="Limpiar filtros de Biblioteca",
+                ),
+                style={
+                    "display": "flex",
+                    "justify_content": "flex-start",
+                    "align_items": "center",
+                    "width": "100%",
+                    "min_width": "0",
+                },
+            ),
+            rx.fragment(),
+        ),
         role="group",
         custom_attrs={"aria-label": "Filtros de Biblioteca"},
         style={
@@ -332,7 +350,14 @@ def _tabla_biblioteca() -> rx.Component:
         clave_id="id",
         on_row_click=_abrir_ficha_biblioteca,
         mensaje_vacio=TEXTO_SIN_RESULTADOS_BIBLIOTECA,
-        accion_vacio=boton_limpiar_filtros(EstadoConsulta.limpiar_filtros_biblioteca),
+        accion_vacio=rx.cond(
+            EstadoConsulta.hay_filtros_biblioteca,
+            boton_limpiar_filtros(
+                EstadoConsulta.limpiar_filtros_biblioteca,
+                etiqueta_accesible="Limpiar filtros del estado vacío de Biblioteca",
+            ),
+            rx.fragment(),
+        ),
         pagina=EstadoConsulta.pagina_biblioteca,
         total_paginas=EstadoConsulta.total_paginas_biblioteca,
         total=EstadoConsulta.total_resultados_biblioteca,

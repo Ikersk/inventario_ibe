@@ -12,11 +12,13 @@ from collections.abc import Iterable, Mapping
 from datetime import datetime
 
 from inventario_ibe.consulta.formato import SIN_DATO, numero_a_texto
+from inventario_ibe.gestion.catalogos import DefinicionCatalogo
 
-#: Tipos de acción admitidos (lista cerrada, RF-5).
+#: Tipos de acción admitidos (lista cerrada, RF-5; spec 007: RF-12).
 TIPOS_ACCION: tuple[str, ...] = (
     "creación",
     "edición",
+    "edición de catálogo",
     "descuento",
     "eliminación",
     "importación",
@@ -188,6 +190,57 @@ def impacto_eliminacion(instantanea_registro: Mapping[str, object]) -> str:
     if not lineas:
         return f"{encabezado}."
     return encabezado + ":\n" + "\n".join(f"- {linea}" for linea in lineas)
+
+
+def impacto_catalogo(
+    definicion: DefinicionCatalogo,
+    valor_anterior: object,
+    valor_nuevo: object,
+    total: int,
+) -> str:
+    """Impacto legible de un renombrado de catálogo (RF-12).
+
+    Compone `Valor anterior: «X» · Valor nuevo: «Y» · N <entidad> actualizados`,
+    con la entidad en singular o plural según el número de registros.
+    """
+    anterior = _valor_legible(valor_anterior)
+    nuevo = _valor_legible(valor_nuevo)
+    numero = int(total)
+    if numero == 1:
+        entidad = definicion.entidad_singular
+        participio = "actualizado"
+    else:
+        entidad = definicion.entidad_plural
+        participio = "actualizados"
+    return (
+        f"Valor anterior: «{anterior}» · "
+        f"Valor nuevo: «{nuevo}» · "
+        f"{numero} {entidad} {participio}"
+    )
+
+
+def datos_entrada_catalogo(
+    definicion: DefinicionCatalogo,
+    valor_anterior: object,
+    valor_nuevo: object,
+    total: int,
+) -> dict[str, str]:
+    """Campos de la entrada de bitácora de un renombrado de catálogo (RF-12).
+
+    Devuelve `tipo_accion`, `tipo_registro`, `nombre_registro` e `impacto` con
+    los literales en español que exige la spec; no incluye fecha ni responsable,
+    que se pasan por separado al registrar la entrada.
+    """
+    return {
+        "tipo_accion": "edición de catálogo",
+        "tipo_registro": "catálogo",
+        "nombre_registro": (
+            f"{definicion.etiqueta}: {_valor_legible(valor_anterior)}"
+        ),
+        "impacto": impacto_catalogo(
+            definicion, valor_anterior, valor_nuevo, total
+        ),
+    }
 
 
 def _valor_resumen(resumen: object, claves: tuple[str, ...]) -> object:

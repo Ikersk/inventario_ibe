@@ -320,6 +320,36 @@ def test_matriz_rnf4_alertas_ambar_y_rojo(modo: str) -> None:
         )
 
 
+def test_estado_activo_del_sidebar_contrasta_aa_en_ambos_modos() -> None:
+    """T12/T13/RNF-4: el estado activo homogéneo del sidebar cumple AA en claro y oscuro."""
+    claro = tema.tokens_de("light")
+    _afirmar(
+        claro["acento_fuerte"],
+        claro["acento_suave"],
+        UMBRAL_TEXTO,
+        "light: sidebar activo (acento_fuerte sobre acento_suave)",
+    )
+    _afirmar(
+        claro["acento"],
+        claro["acento_suave"],
+        UMBRAL_COMPONENTE,
+        "light: borde del sidebar activo (acento sobre acento_suave)",
+    )
+    oscuro = tema.tokens_de("dark")
+    _afirmar(
+        oscuro["texto_principal"],
+        oscuro["superficie_hover"],
+        UMBRAL_TEXTO,
+        "dark: sidebar activo (texto_principal sobre superficie_hover)",
+    )
+    _afirmar(
+        oscuro["acento"],
+        oscuro["superficie_hover"],
+        UMBRAL_COMPONENTE,
+        "dark: borde del sidebar activo (acento sobre superficie_hover)",
+    )
+
+
 def test_colores_nfpa_fijos_conservan_contraste_en_ambos_modos() -> None:
     colores = tema.COLORES_NFPA
     assert colores["salud"]["texto"] == "#FFFFFF"

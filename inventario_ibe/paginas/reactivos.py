@@ -347,6 +347,24 @@ def _panel_filtros() -> rx.Component:
                 "min_width": "0",
             },
         ),
+        rx.cond(
+            EstadoConsulta.hay_filtros_reactivos,
+            rx.el.div(
+                boton_limpiar_filtros(
+                    EstadoConsulta.limpiar_filtros_reactivos,
+                    habilitado=EstadoConsulta.hay_filtros_reactivos,
+                    etiqueta_accesible="Limpiar filtros de Reactivos",
+                ),
+                style={
+                    "display": "flex",
+                    "justify_content": "flex-start",
+                    "align_items": "center",
+                    "width": "100%",
+                    "min_width": "0",
+                },
+            ),
+            rx.fragment(),
+        ),
         role="group",
         custom_attrs={"aria-label": "Filtros de Reactivos y Muestras"},
         style={
@@ -472,7 +490,14 @@ def _tabla_reactivos() -> rx.Component:
         on_row_click=_abrir_ficha_reactivo,
         render_celda=_render_celda_reactivo,
         mensaje_vacio=TEXTO_SIN_RESULTADOS_REACTIVOS,
-        accion_vacio=boton_limpiar_filtros(EstadoConsulta.limpiar_filtros_reactivos),
+        accion_vacio=rx.cond(
+            EstadoConsulta.hay_filtros_reactivos,
+            boton_limpiar_filtros(
+                EstadoConsulta.limpiar_filtros_reactivos,
+                etiqueta_accesible="Limpiar filtros del estado vacío de Reactivos",
+            ),
+            rx.fragment(),
+        ),
         pagina=EstadoConsulta.pagina_reactivos,
         total_paginas=EstadoConsulta.total_paginas_reactivos,
         total=EstadoConsulta.total_resultados_reactivos,

@@ -409,16 +409,14 @@ def test_leer_lote_conserva_no_conformes_en_observaciones_con_etiquetas_y_orden_
     assert resumen.validas == 1
     registro = resumen.registros[0]
     assert registro["observaciones"] == (
-        "nota previa; Cantidad: 1L=1,08kg; Unidad: gal; Concentración: razón 1:2; "
-        "Unidad de concentración: desconocida; Stock mínimo: -3; Envases: 2.0; "
+        "nota previa; Cantidad: 1L=1,08kg; Concentración: razón 1:2; "
+        "Stock mínimo: -3; Envases: 2.0; "
         "NFPA salud: corrosivo; NFPA inflamabilidad: 1e3; NFPA reactividad: -1; "
         "Estado físico: mezcla"
     )
     for campo in (
         "cantidad",
-        "unidad",
         "concentracion_valor",
-        "concentracion_unidad",
         "stock_minimo",
         "nro_envases",
         "nfpa_salud",
@@ -427,15 +425,28 @@ def test_leer_lote_conserva_no_conformes_en_observaciones_con_etiquetas_y_orden_
         "estado_fisico",
     ):
         assert registro[campo] is None
+    # Las unidades abiertas se aceptan tal cual (sin lista cerrada ni aviso).
+    assert registro["unidad"] == "gal"
+    assert registro["concentracion_unidad"] == "desconocida"
     # No se convierte nada a la fuerza; los textos válidos se conservan.
     assert registro["nombre"] == "Ácido clorhídrico"
     assert registro["formula"] == "HCl"
     assert registro["zona"] == "Nevera"
 
-    assert resumen.avisos == 10
-    assert len(resumen.detalle_avisos) == 10
+    assert resumen.avisos == 8
+    assert len(resumen.detalle_avisos) == 8
     assert all(aviso.tipo == "valor_no_conforme" for aviso in resumen.detalle_avisos)
     assert {aviso.fila for aviso in resumen.detalle_avisos} == {2}
+    assert {aviso.campo for aviso in resumen.detalle_avisos} == {
+        "cantidad",
+        "concentracion_valor",
+        "stock_minimo",
+        "nro_envases",
+        "nfpa_salud",
+        "nfpa_inflamabilidad",
+        "nfpa_reactividad",
+        "estado_fisico",
+    }
     assert "Cantidad" in resumen.detalle_avisos[0].mensaje
     assert "observaciones" in resumen.detalle_avisos[0].mensaje.lower()
 
@@ -477,17 +488,67 @@ def test_leer_lote_convierte_valores_validos_en_texto_segun_gramatica_y_puro(
             "Reactivos": [
                 ["Nombre", "Concentración", "Unidad de concentración"],
                 ["Puro con valor", "2,5", "Puro"],
+                ["Puro normalizado con valor", "1,5", " pUrO "],
+                ["Puro sin valor", None, " PURO "],
             ]
         },
         nombre="puro_con_valor.xlsx",
     )
     resumen = leer_lote(ruta_puro)
-    assert resumen.validas == 1
-    assert resumen.avisos == 1
-    registro = resumen.registros[0]
-    assert registro["concentracion_valor"] is None
-    assert registro["concentracion_unidad"] == "Puro"
-    assert registro["observaciones"] == "Concentración: 2,5"
+    assert resumen.validas == 3
+    assert resumen.avisos == 2
+    con_valor, normalizado, sin_valor = resumen.registros
+    assert con_valor["concentracion_valor"] is None
+    assert con_valor["concentracion_unidad"] == "Puro"
+    assert con_valor["observaciones"] == "Concentración: 2,5"
+    assert normalizado["concentracion_valor"] is None
+    assert normalizado["concentracion_unidad"] == "pUrO"
+    assert normalizado["observaciones"] == "Concentración: 1,5"
+    assert sin_valor["concentracion_valor"] is None
+    assert sin_valor["concentracion_unidad"] == "PURO"
+    assert sin_valor["observaciones"] is None
+
+
+def test_leer_lote_acepta_unidades_abiertas_normalizadas_y_vacias_como_ausentes(
+    crear_libro,
+) -> None:
+    ruta = crear_libro(
+        {
+            "Reactivos": [
+                ["Nombre", "Cantidad", "Unidad", "Concentración",
+                 "Unidad de concentración"],
+                ["Abierto", 2.5, "  litros  ", 1.5, " mg   por   mL "],
+                ["Micro", "1,5", "µL", "10", "%"],
+                ["Sin unidad", 3, "   ", 4, ""],
+                ["Sin ambas", 5, None, None, None],
+            ]
+        },
+        nombre="unidades_abiertas.xlsx",
+    )
+
+    resumen = leer_lote(ruta)
+
+    assert resumen.abortada_causa is None
+    assert resumen.avisos == 0
+    assert resumen.validas == 4
+    abierto, micro, sin_unidad, sin_ambas = resumen.registros
+    assert abierto["unidad"] == "litros"
+    assert abierto["concentracion_unidad"] == "mg por mL"
+    assert abierto["cantidad"] == 2.5
+    assert abierto["concentracion_valor"] == 1.5
+    assert abierto["observaciones"] is None
+    assert micro["unidad"] == "µL"
+    assert micro["concentracion_unidad"] == "%"
+    assert micro["cantidad"] == 1.5
+    assert micro["concentracion_valor"] == 10.0
+    assert sin_unidad["unidad"] is None
+    assert sin_unidad["concentracion_unidad"] is None
+    assert sin_unidad["cantidad"] == 3
+    assert sin_unidad["concentracion_valor"] == 4
+    assert sin_unidad["observaciones"] is None
+    assert sin_ambas["unidad"] is None
+    assert sin_ambas["concentracion_unidad"] is None
+    assert sin_ambas["observaciones"] is None
 
 
 def test_leer_lote_detecta_duplicados_contra_existentes_y_en_el_lote_y_no_toca_el_archivo(

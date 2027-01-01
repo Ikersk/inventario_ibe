@@ -9,6 +9,7 @@ la paleta de tema con reserva clara, foco visible y áreas táctiles de 44×44 p
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import reflex as rx
@@ -38,13 +39,76 @@ ESTILOS_DIALOGO_CONFIRMACION = """
   outline: 2px solid var(--tema-anillo-foco, #1D4E89);
   outline-offset: 2px;
 }
+@media (max-width: 768px) {
+  .dialogo-confirmacion-boton {
+    min-height: var(--tema-altura-control-movil, 44px) !important;
+  }
+}
 """
+
+
+#: Guardan y devuelven el foco al control que abrió el diálogo (RF-8, RNF-4).
+#: Radix no conoce el disparador cuando la apertura se controla desde el estado.
+#: Se ignora `body` como origen y, si el elemento capturado ya no está en el
+#: DOM (por ejemplo, un botón de un popover que se desmonta al abrir el
+#: diálogo), se usa el selector de respaldo recibido, como el chip de
+#: responsable.
+_JS_GUARDAR_FOCO_DIALOGO = (
+    "(() => {"
+    " const el = document.activeElement;"
+    " window.__focoPrevioDialogo ="
+    " (el && el !== document.body) ? el : null;"
+    "})()"
+)
+
+
+def _js_devolver_foco(foco_respaldo: str = "") -> str:
+    """Devuelve el foco al origen capturado o al selector de respaldo (RNF-4).
+
+    Solo devuelve al origen si sigue en el DOM y es distinto de `body`; si no,
+    enfoca el primer elemento visible que coincida con el selector de respaldo.
+    """
+    selector = json.dumps(foco_respaldo) if foco_respaldo else "null"
+    return (
+        "setTimeout(() => {"
+        " const el = window.__focoPrevioDialogo;"
+        " window.__focoPrevioDialogo = null;"
+        " if (el && el !== document.body && document.contains(el)"
+        " && typeof el.focus === 'function') {"
+        "   el.focus();"
+        "   if (document.activeElement === el) { return; }"
+        " }"
+        f" const respaldo = {selector};"
+        " if (!respaldo) { return; }"
+        " const nodos = document.querySelectorAll(respaldo);"
+        " for (let i = 0; i < nodos.length; i += 1) {"
+        "   const nodo = nodos[i];"
+        "   if (nodo && nodo.getBoundingClientRect().width > 0) {"
+        "     nodo.focus();"
+        "     return;"
+        "   }"
+        " }"
+        "}, 60);"
+    )
 
 
 def _elegir(condicion: Any, verdadero: Any, falso: Any) -> Any:
     if isinstance(condicion, rx.Var):
         return rx.cond(condicion, verdadero, falso)
     return verdadero if bool(condicion) else falso
+
+
+def _accion_confirmar(on_confirmar: Any) -> Any:
+    """Evita que Radix cierre el diálogo antes de validar en el servidor (RF-8).
+
+    El botón de confirmación vive dentro de `rx.alert_dialog.action`, que
+    cierra el diálogo al hacer clic. Detener la propagación permite que el
+    estado mantenga el diálogo abierto y anuncie el error de validación; el
+    propio estado lo cierra cuando la operación termina correctamente.
+    """
+    if hasattr(on_confirmar, "stop_propagation"):
+        return on_confirmar.stop_propagation
+    return on_confirmar
 
 
 def dialogo_confirmacion(
@@ -55,10 +119,12 @@ def dialogo_confirmacion(
     on_cancelar: Any,
     *,
     error: Any = None,
+    contenido: Any = None,
     texto_confirmar: str = TEXTO_CONFIRMAR_POR_DEFECTO,
     texto_cancelar: str = TEXTO_CANCELAR_POR_DEFECTO,
     etiqueta_confirmar: str = "Confirmar eliminación",
     etiqueta_cancelar: str = "Cancelar eliminación",
+    foco_respaldo: str = "",
 ) -> rx.Component:
     """Diálogo de confirmación con `rx.alert_dialog` (RF-16).
 
@@ -70,10 +136,15 @@ def dialogo_confirmacion(
         on_confirmar: Handler de la acción destructiva confirmada.
         on_cancelar: Handler de cancelación/Escape/clic fuera.
         error: Mensaje opcional en español si la operación falla.
+        contenido: Nodo opcional insertado entre la descripción y el error
+            (por ejemplo, campos y valores de los diálogos de gestión).
         texto_confirmar: Rótulo del botón de confirmación.
         texto_cancelar: Rótulo del botón de cancelación.
         etiqueta_confirmar / etiqueta_cancelar: Nombres accesibles de los botones.
+        foco_respaldo: Selector CSS opcional al que devolver el foco cuando el
+            control que abrió el diálogo ya no está en el DOM.
     """
+    contenido_visible = rx.fragment() if contenido is None else contenido
     error_visible = _elegir(
         error,
         rx.el.p(
@@ -122,6 +193,7 @@ def dialogo_confirmacion(
                     "overflow_wrap": "anywhere",
                 },
             ),
+            contenido_visible,
             error_visible,
             rx.el.div(
                 rx.alert_dialog.cancel(
@@ -150,7 +222,7 @@ def dialogo_confirmacion(
                         texto_confirmar,
                         type="button",
                         class_name="dialogo-confirmacion-boton",
-                        on_click=on_confirmar,
+                        on_click=_accion_confirmar(on_confirmar),
                         custom_attrs={"aria-label": etiqueta_confirmar},
                         style={
                             "min_height": "var(--tema-altura-control-escritorio, 36px)",
@@ -178,6 +250,8 @@ def dialogo_confirmacion(
                     "margin_top": "var(--tema-espaciado-8, 8px)",
                 },
             ),
+            on_open_auto_focus=rx.call_script(_JS_GUARDAR_FOCO_DIALOGO),
+            on_close_auto_focus=rx.call_script(_js_devolver_foco(foco_respaldo)),
             custom_attrs={
                 "role": "alertdialog",
                 "aria-modal": "true",

@@ -17,6 +17,7 @@ import reflex as rx
 #: Anuncios accesibles en español para el estado de carga (RNF-5).
 TEXTO_CARGANDO_INVENTARIO = "Cargando el inventario…"
 TEXTO_CARGANDO_HISTORIAL = "Cargando el historial de cambios…"
+TEXTO_CARGANDO_CATALOGOS = "Cargando los catálogos…"
 
 #: Reglas del anuncio solo para lectores de pantalla.
 ESTILOS_ESQUELETO = """
@@ -47,6 +48,11 @@ ESTILOS_ESQUELETO = """
   width: 8.5rem;
   max-width: 100%;
   height: var(--tema-altura-control-escritorio, 36px);
+}
+.esqueleto-catalogo-pestana {
+  height: 2.5rem;
+  max-width: 100%;
+  min-width: 0;
 }
 @media (max-width: 768px) {
   .esqueleto-control {
@@ -91,6 +97,7 @@ def _bloque(
     min_height: str | None = None,
     radio: str = "var(--tema-radio-control, 6px)",
     class_name: str = "esqueleto-bloque",
+    flex: str | None = None,
 ) -> rx.Component:
     """Bloque neutro reservando el espacio de un elemento real (RF-12)."""
     estilo: dict[str, Any] = {
@@ -105,6 +112,8 @@ def _bloque(
     }
     if min_height is not None:
         estilo["min_height"] = min_height
+    if flex is not None:
+        estilo["flex"] = flex
     return rx.el.div(class_name=class_name, style=estilo)
 
 
@@ -430,6 +439,139 @@ def esqueleto_historial() -> rx.Component:
         ),
         _tabla_historial_esqueleto(),
         class_name="esqueleto-historial",
+        style={
+            "display": "flex",
+            "flex_direction": "column",
+            "width": "100%",
+            "max_width": "100%",
+            "min_width": "0",
+        },
+    )
+
+
+_ANCHOS_PESTANAS_CATALOGO = (
+    "4.75rem",
+    "6.75rem",
+    "11.875rem",
+    "16.75rem",
+    "6.95rem",
+    "9.95rem",
+    "10.6rem",
+    "12.95rem",
+)
+
+
+def _pestanas_catalogo_esqueleto() -> rx.Component:
+    """Barra de pestañas del esqueleto con ocho disparadores de altura real (RF-2, RF-5)."""
+    return rx.el.div(
+        *[
+            _bloque(
+                ancho=_ANCHOS_PESTANAS_CATALOGO[_],
+                alto="2.5rem",
+                class_name=(
+                    "esqueleto-bloque esqueleto-control esqueleto-catalogo-pestana"
+                ),
+            )
+            for _ in range(8)
+        ],
+        class_name="esqueleto-catalogo-pestanas",
+        style={
+            "display": "flex",
+            "flex_wrap": "wrap",
+            "align_items": "center",
+            "gap": "var(--tema-espaciado-8, 8px)",
+            "width": "100%",
+            "max_width": "100%",
+            "min_width": "0",
+            "padding": "0 0 var(--tema-espaciado-8, 8px)",
+            "border_bottom": f"1px solid {_TEMA_BORDE}",
+            "box_sizing": "border-box",
+            "margin_bottom": "var(--tema-espaciado-12, 12px)",
+        },
+    )
+
+
+def _fila_catalogo_esqueleto() -> rx.Component:
+    """Fila compacta de valor de catálogo con conteo y botón reservados (RF-2, RF-5)."""
+    return rx.el.div(
+        _bloque(ancho="60%", alto="1.125rem", flex="1 1 0"),
+        _bloque(ancho="4.5rem", alto="0.9rem"),
+        _bloque(
+            ancho="6rem",
+            alto="var(--tema-altura-control-escritorio, 36px)",
+            class_name="esqueleto-bloque esqueleto-control",
+        ),
+        class_name="esqueleto-catalogo-fila",
+        style={
+            "display": "flex",
+            "flex_wrap": "nowrap",
+            "align_items": "center",
+            "justify_content": "space-between",
+            "gap": "var(--tema-espaciado-8, 8px)",
+            "width": "100%",
+            "min_width": "0",
+            "padding": "var(--tema-espaciado-8, 8px) 0",
+            "border_bottom": f"1px solid {_TEMA_BORDE}",
+            "box_sizing": "border-box",
+        },
+    )
+
+
+def _panel_catalogo_esqueleto() -> rx.Component:
+    """Panel del catálogo activo con la misma caja y filas compactas que el real."""
+    return rx.el.div(
+        rx.el.div(
+            _bloque(ancho="45%", alto="1.125rem"),
+            class_name="esqueleto-catalogo-titulo",
+            style={
+                "width": "100%",
+                "min_width": "0",
+                "padding_bottom": "var(--tema-espaciado-8, 8px)",
+                "border_bottom": f"1px solid {_TEMA_BORDE}",
+                "box_sizing": "border-box",
+            },
+        ),
+        rx.el.div(
+            _fila_catalogo_esqueleto(),
+            _fila_catalogo_esqueleto(),
+            _fila_catalogo_esqueleto(),
+            class_name="esqueleto-catalogo-lista",
+            style={
+                "display": "flex",
+                "flex_direction": "column",
+                "width": "100%",
+                "min_width": "0",
+            },
+        ),
+        class_name="esqueleto-catalogo-panel",
+        style={
+            "display": "flex",
+            "flex_direction": "column",
+            "gap": "var(--tema-espaciado-8, 8px)",
+            "width": "100%",
+            "max_width": "100%",
+            "min_width": "0",
+            "padding": "var(--tema-espaciado-12, 12px)",
+            "border": f"1px solid {_TEMA_BORDE}",
+            "border_radius": "var(--tema-radio-control, 6px)",
+            "background_color": _TEMA_SUPERFICIE,
+            "box_sizing": "border-box",
+        },
+    )
+
+
+def esqueleto_catalogos() -> rx.Component:
+    """Esqueleto de «Catálogos»: título, barra de pestañas y panel con filas compactas."""
+    return rx.el.div(
+        rx.el.style(ESTILOS_ESQUELETO),
+        _anuncio(TEXTO_CARGANDO_CATALOGOS),
+        rx.el.div(
+            _bloque(ancho="12rem", alto="1.65rem"),
+            style={"margin": "0 0 var(--tema-espaciado-12, 12px)", "min_width": "0"},
+        ),
+        _pestanas_catalogo_esqueleto(),
+        _panel_catalogo_esqueleto(),
+        class_name="esqueleto-catalogos",
         style={
             "display": "flex",
             "flex_direction": "column",

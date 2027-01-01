@@ -41,6 +41,10 @@ ESTILOS_FILTROS = """
   outline: 2px solid var(--tema-anillo-foco, #1D4E89);
   outline-offset: 2px;
 }
+.filtro-boton:disabled {
+  opacity: 0.45;
+  cursor: not-allowed !important;
+}
 .filtro-busqueda:focus-visible {
   outline: 2px solid var(--tema-anillo-foco, #1D4E89);
   outline-offset: 2px;
@@ -461,13 +465,32 @@ def boton_limpiar_filtros(
     on_click: Any,
     *,
     etiqueta: str = "Limpiar filtros",
+    habilitado: Any = True,
+    etiqueta_accesible: Any = None,
 ) -> rx.Component:
-    """Botón secundario para restablecer todos los filtros de una sección (RF-2, RF-25)."""
+    """Botón secundario para restablecer todos los filtros de una sección (RF-26).
+
+    Args:
+        on_click: Handler que restablece los filtros de la sección.
+        etiqueta: Texto visible del botón.
+        habilitado: Booleano o `Var`; en falso el botón queda deshabilitado con
+            el atributo nativo `disabled` y estilo atenuado con tokens.
+        etiqueta_accesible: Nombre accesible único (`aria-label`) para
+            distinguir la barra de filtros del estado vacío; si se omite, se
+            usa el texto visible `etiqueta`.
+    """
+    aria_label = etiqueta if etiqueta_accesible is None else etiqueta_accesible
+    props_extra: dict[str, Any] = {}
+    if isinstance(habilitado, rx.Var):
+        props_extra["disabled"] = habilitado == False  # noqa: E712
+    elif not bool(habilitado):
+        props_extra["disabled"] = True
     return rx.el.button(
         etiqueta,
         type="button",
         class_name="filtro-boton",
         on_click=on_click,
+        custom_attrs={"aria-label": aria_label},
         style={
             "min_height": "var(--tema-altura-control-escritorio, 36px)",
             "min_width": "2.75rem",
@@ -482,4 +505,5 @@ def boton_limpiar_filtros(
             "font_weight": "var(--tema-peso-medio, 500)",
             "cursor": "pointer",
         },
+        **props_extra,
     )

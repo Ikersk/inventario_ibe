@@ -9,10 +9,13 @@ from __future__ import annotations
 import pytest
 
 from inventario_ibe.consulta.filtros import (
+    SECCION_CATALOGOS,
+    AgregadosReactivos,
     FiltrosBiblioteca,
     FiltrosReactivos,
     GrupoUbicacion,
     PaginaResultado,
+    actualizar_filtros_tras_renombrado,
     agregados_biblioteca,
     agregados_reactivos,
     ajustar_pagina,
@@ -26,6 +29,8 @@ from inventario_ibe.consulta.filtros import (
     filtrar_biblioteca,
     filtrar_reactivos,
     filtros_iniciales,
+    hay_filtros_activos_biblioteca,
+    hay_filtros_activos_reactivos,
     ir_a_pagina_biblioteca,
     ir_a_pagina_reactivos,
     opciones_ubicacion,
@@ -35,8 +40,10 @@ from inventario_ibe.consulta.filtros import (
     restablecer_biblioteca,
     restablecer_reactivos,
     seleccionar_ubicacion,
+    validar_filtros_vigentes,
     zona_de_ubicacion,
 )
+from inventario_ibe.gestion.catalogos import definicion_catalogo
 
 
 def _reactivo(
@@ -246,12 +253,64 @@ def test_filtrar_reactivos_compara_zona_y_ubicacion_normalizadas() -> None:
             reactivos, FiltrosReactivos(zona="  estantes ")
         )
     ] == [1, 4]
+    # La identidad de catálogo conserva las tildes como significativas.
+    assert (
+        filtrar_reactivos(
+            reactivos, FiltrosReactivos(ubicacion="meson 3 central")
+        )
+        == []
+    )
     assert [
         r["id"]
         for r in filtrar_reactivos(
-            reactivos, FiltrosReactivos(ubicacion="meson 3 central")
+            reactivos, FiltrosReactivos(ubicacion="  MESÓN 3 CENTRAL ")
         )
     ] == [3]
+
+
+def test_filtrar_reactivos_y_tarjetas_distinguen_zonas_con_y_sin_tilde() -> None:
+    reactivos = [
+        _reactivo(
+            1,
+            "Con tilde",
+            zona="Mesón 3 central",
+            ubicacion="Mesón 3 central",
+        ),
+        _reactivo(
+            2,
+            "Sin tilde",
+            zona="Meson 3 central",
+            ubicacion="Meson 3 central",
+        ),
+    ]
+    assert agregados_reactivos(reactivos).zonas == (
+        ("Mesón 3 central", 1),
+        ("Meson 3 central", 1),
+    )
+    assert [
+        r["id"]
+        for r in filtrar_reactivos(
+            reactivos, FiltrosReactivos(zona="Mesón 3 central")
+        )
+    ] == [1]
+    assert [
+        r["id"]
+        for r in filtrar_reactivos(
+            reactivos, FiltrosReactivos(zona="Meson 3 central")
+        )
+    ] == [2]
+
+    # Alternancia por identidad: la tarjeta de tilde plegada no queda activa.
+    activa = aplicar_tarjeta_zona(
+        FiltrosReactivos(zona="Meson 3 central"), "Mesón 3 central"
+    )
+    assert activa == FiltrosReactivos(zona="Mesón 3 central", pagina=1)
+    assert aplicar_tarjeta_zona(activa, "Mesón 3 central") == FiltrosReactivos(
+        zona=None, pagina=1
+    )
+    assert aplicar_tarjeta_zona(activa, "Meson 3 central") == FiltrosReactivos(
+        zona="Meson 3 central", pagina=1
+    )
 
 
 def test_filtrar_reactivos_no_muta_la_entrada() -> None:
@@ -357,9 +416,53 @@ def test_filtrar_biblioteca_compara_categoria_normalizada() -> None:
     assert [
         l["id"]
         for l in filtrar_biblioteca(
-            libros, FiltrosBiblioteca(categoria="  biologia   celular ")
+            libros, FiltrosBiblioteca(categoria="  biología   celular ")
         )
     ] == [1]
+    # Las tildes son significativas también en la categoría de Biblioteca.
+    assert (
+        filtrar_biblioteca(
+            libros, FiltrosBiblioteca(categoria="biologia celular")
+        )
+        == []
+    )
+
+
+def test_agregados_biblioteca_y_tarjetas_distinguen_categorias_con_y_sin_tilde() -> None:
+    libros = [
+        _libro(1, "A", categoria="Ácidos"),
+        _libro(2, "B", categoria="Acidos"),
+        _libro(3, "C", categoria="ácidos"),
+    ]
+    # «Ácidos» y «ácidos» son la misma clase; «Acidos» es otra distinta.
+    assert agregados_biblioteca(libros) == [
+        ("Total de Biblioteca", 3),
+        ("Acidos", 1),
+        ("Ácidos", 2),
+    ]
+    assert [
+        l["id"]
+        for l in filtrar_biblioteca(
+            libros, FiltrosBiblioteca(categoria="Ácidos")
+        )
+    ] == [1, 3]
+    assert [
+        l["id"]
+        for l in filtrar_biblioteca(
+            libros, FiltrosBiblioteca(categoria="Acidos")
+        )
+    ] == [2]
+
+    filtrado = aplicar_tarjeta_categoria(
+        FiltrosBiblioteca(categoria="Acidos"), "Ácidos"
+    )
+    assert filtrado == FiltrosBiblioteca(categoria="Ácidos", pagina=1)
+    assert aplicar_tarjeta_categoria(
+        filtrado, "Ácidos"
+    ) == FiltrosBiblioteca(pagina=1)
+    assert aplicar_tarjeta_categoria(
+        filtrado, "Acidos"
+    ) == FiltrosBiblioteca(categoria="Acidos", pagina=1)
 
 
 # --- Orden alfabético (RF-27) -------------------------------------------------
@@ -532,28 +635,59 @@ def test_paginar_respeta_tamano_personalizado() -> None:
 def test_agregados_reactivos_devuelve_total_y_tres_zonas() -> None:
     reactivos = _reactivos_muestra()
     agregados = agregados_reactivos(reactivos)
-    assert list(agregados) == ["total", "Estantes", "Nevera", "Mesón 3 central"]
-    assert agregados == {
-        "total": 4,
-        "Estantes": 2,
-        "Nevera": 1,
-        "Mesón 3 central": 1,
-    }
+    assert isinstance(agregados, AgregadosReactivos)
+    assert agregados.total == 4
+    assert agregados.zonas == (
+        ("Estantes", 2),
+        ("Nevera", 1),
+        ("Mesón 3 central", 1),
+    )
 
 
-def test_agregados_reactivos_incluye_zonas_en_cero() -> None:
-    assert agregados_reactivos([]) == {
-        "total": 0,
-        "Estantes": 0,
-        "Nevera": 0,
-        "Mesón 3 central": 0,
-    }
+def test_agregados_reactivos_solo_incluye_zonas_presentes() -> None:
+    assert agregados_reactivos([]) == AgregadosReactivos(total=0, zonas=())
+    assert agregados_reactivos(
+        [_reactivo(1, "Agua", zona="Nevera")]
+    ) == AgregadosReactivos(total=1, zonas=(("Nevera", 1),))
+    sin_zona = [
+        _reactivo(1, "Agua", zona="   "),
+        _reactivo(2, "Ácido", zona=None),  # type: ignore[arg-type]
+    ]
+    assert agregados_reactivos(sin_zona) == AgregadosReactivos(
+        total=2, zonas=()
+    )
+
+
+def test_agregados_reactivos_orden_canonico_zonas_nuevas_y_tildes() -> None:
+    reactivos = [
+        _reactivo(1, "A", zona="Nevera"),
+        _reactivo(2, "B", zona="nevera"),
+        _reactivo(3, "C", zona="nevera"),
+        _reactivo(4, "D", zona="Estantes"),
+        _reactivo(5, "E", zona="Mesón 3 central"),
+        _reactivo(6, "F", zona="Meson 3 central"),
+        _reactivo(7, "G", zona="Almacén"),
+        _reactivo(8, "H", zona="Área nueva"),
+        _reactivo(9, "I", zona="   "),
+    ]
+    agregados = agregados_reactivos(reactivos)
+    assert agregados == AgregadosReactivos(
+        total=9,
+        zonas=(
+            ("Estantes", 1),
+            ("nevera", 3),
+            ("Mesón 3 central", 1),
+            ("Almacén", 1),
+            ("Área nueva", 1),
+            ("Meson 3 central", 1),
+        ),
+    )
 
 
 def test_agregados_reactivos_no_dependen_de_filtros() -> None:
     reactivos = _reactivos_muestra()
     # La función recibe el inventario completo; no conoce filtros.
-    assert agregados_reactivos(reactivos)["total"] == 4
+    assert agregados_reactivos(reactivos).total == 4
 
 
 def test_agregados_biblioteca_total_primero_y_categorias_dinamicas() -> None:
@@ -623,6 +757,60 @@ def test_opciones_ubicacion_etiqueta_meson_coincidente() -> None:
     assert meson[0].etiqueta_visible == "Mesón 3 central (mesón)"
 
 
+def test_opciones_ubicacion_etiqueta_coincidencia_otras_zonas_y_tildes() -> None:
+    reactivos = [
+        _reactivo(1, "A", zona="Estantes", ubicacion="Estantes"),
+        _reactivo(2, "B", zona="Zona nueva", ubicacion="Zona nueva"),
+        _reactivo(3, "C", zona="Meson 3 central", ubicacion="Meson 3 central"),
+        _reactivo(4, "D", zona="Mesón 3 central", ubicacion="Mesón 3 central"),
+    ]
+    opciones = opciones_ubicacion(reactivos)
+    assert [(o.zona, o.ubicacion, o.etiqueta_visible) for o in opciones] == [
+        ("Estantes", "Estantes", "Estantes (ubicación)"),
+        ("Mesón 3 central", "Mesón 3 central", "Mesón 3 central (mesón)"),
+        ("Meson 3 central", "Meson 3 central", "Meson 3 central (ubicación)"),
+        ("Zona nueva", "Zona nueva", "Zona nueva (ubicación)"),
+    ]
+
+
+def test_opciones_ubicacion_ubicacion_repetida_en_dos_zonas() -> None:
+    reactivos = [
+        _reactivo(1, "A", zona="Nevera", ubicacion="Nevera 1"),
+        _reactivo(2, "B", zona="Estantes", ubicacion="Nevera 1"),
+        _reactivo(3, "C", zona="Estantes", ubicacion="Tramo 1"),
+    ]
+    opciones = opciones_ubicacion(reactivos)
+    assert [(o.zona, o.ubicacion) for o in opciones] == [
+        ("Estantes", "Nevera 1"),
+        ("Estantes", "Tramo 1"),
+        ("Nevera", "Nevera 1"),
+    ]
+    assert len({o.valor for o in opciones}) == len(opciones)
+
+    de_estantes = next(
+        o for o in opciones if o.zona == "Estantes" and o.ubicacion == "Nevera 1"
+    )
+    de_nevera = next(
+        o for o in opciones if o.zona == "Nevera" and o.ubicacion == "Nevera 1"
+    )
+    assert de_estantes.valor != de_nevera.valor
+
+    elegida_estantes = seleccionar_ubicacion(
+        FiltrosReactivos(), de_estantes.valor, opciones
+    )
+    assert (elegida_estantes.zona, elegida_estantes.ubicacion) == (
+        "Estantes",
+        "Nevera 1",
+    )
+    elegida_nevera = seleccionar_ubicacion(
+        FiltrosReactivos(), de_nevera.valor, opciones
+    )
+    assert (elegida_nevera.zona, elegida_nevera.ubicacion) == (
+        "Nevera",
+        "Nevera 1",
+    )
+
+
 def test_opciones_ubicacion_ignora_ausentes_y_no_depende_de_filtros() -> None:
     opciones = _opciones_muestra()
     assert all(o.ubicacion.strip() for o in opciones)
@@ -635,7 +823,12 @@ def test_zona_de_ubicacion_encuentra_la_zona_correspondiente() -> None:
     assert zona_de_ubicacion(opciones, "Tramo 1, Repisa 2") == "Estantes"
     assert zona_de_ubicacion(opciones, "Nevera 1") == "Nevera"
     assert zona_de_ubicacion(opciones, "Mesón 3 central") == "Mesón 3 central"
-    assert zona_de_ubicacion(opciones, "  meson 3 central ") == "Mesón 3 central"
+    assert (
+        zona_de_ubicacion(opciones, "  MESÓN 3 CENTRAL ")
+        == "Mesón 3 central"
+    )
+    # Sin tilde es otra identidad de catálogo distinta.
+    assert zona_de_ubicacion(opciones, "  meson 3 central ") is None
     assert zona_de_ubicacion(opciones, "Inexistente") is None
     assert zona_de_ubicacion(opciones, "") is None
     assert zona_de_ubicacion(opciones, None) is None
@@ -837,3 +1030,287 @@ def test_cambiar_seccion_conserva_filtros_y_reinicia_pagina_de_la_destino() -> N
 def test_cambiar_seccion_rechaza_seccion_desconocida() -> None:
     with pytest.raises(ValueError):
         cambiar_seccion("otra", FiltrosReactivos(), FiltrosBiblioteca())
+
+
+def test_seccion_catalogos_es_constante_navegable() -> None:
+    assert SECCION_CATALOGOS == "catalogos"
+
+
+# --- Filtros activos (Definición «Filtro activo», RF-26 de la spec 007) ------
+
+
+def test_hay_filtros_activos_reactivos_criterio() -> None:
+    # Con inventario vacío y filtros iniciales no hay nada que limpiar.
+    assert hay_filtros_activos_reactivos(restablecer_reactivos()) is False
+    assert hay_filtros_activos_reactivos(FiltrosReactivos()) is False
+
+    for filtros in (
+        FiltrosReactivos(busqueda=""),
+        FiltrosReactivos(busqueda="   "),
+        FiltrosReactivos(busqueda="\t\n"),
+        FiltrosReactivos(zona=None),
+        FiltrosReactivos(zona="   "),
+        FiltrosReactivos(zona="Total de reactivos"),
+        FiltrosReactivos(ubicacion=None),
+        FiltrosReactivos(ubicacion="   "),
+        FiltrosReactivos(ubicacion="Todas las ubicaciones"),
+        FiltrosReactivos(riesgo_alto=False, solo_stock_bajo=False),
+    ):
+        assert hay_filtros_activos_reactivos(filtros) is False, filtros
+
+    for filtros in (
+        FiltrosReactivos(busqueda="agua"),
+        FiltrosReactivos(busqueda=" a "),
+        FiltrosReactivos(zona="Nevera"),
+        FiltrosReactivos(ubicacion="Nevera 1"),
+        FiltrosReactivos(riesgo_alto=True),
+        FiltrosReactivos(solo_stock_bajo=True),
+    ):
+        assert hay_filtros_activos_reactivos(filtros) is True, filtros
+
+
+def test_hay_filtros_activos_biblioteca_criterio() -> None:
+    assert hay_filtros_activos_biblioteca(restablecer_biblioteca()) is False
+
+    for filtros in (
+        FiltrosBiblioteca(busqueda=""),
+        FiltrosBiblioteca(busqueda="   "),
+        FiltrosBiblioteca(busqueda="\t\n"),
+        FiltrosBiblioteca(categoria=None),
+        FiltrosBiblioteca(categoria="   "),
+        FiltrosBiblioteca(categoria="Total de Biblioteca"),
+    ):
+        assert hay_filtros_activos_biblioteca(filtros) is False, filtros
+
+    for filtros in (
+        FiltrosBiblioteca(busqueda="biología"),
+        FiltrosBiblioteca(busqueda=" b "),
+        FiltrosBiblioteca(categoria="Genética"),
+    ):
+        assert hay_filtros_activos_biblioteca(filtros) is True, filtros
+
+
+# --- Actualización de filtros tras renombrar un catálogo (RF-15) ------------
+
+
+def test_actualizar_filtros_tras_renombrado_zona_actualiza_y_conserva() -> None:
+    filtros_r = FiltrosReactivos(
+        busqueda="agua",
+        zona="nevera",
+        ubicacion="Nevera 1",
+        riesgo_alto=True,
+        solo_stock_bajo=True,
+        pagina=3,
+    )
+    filtros_b = FiltrosBiblioteca(busqueda="bio", categoria="Genética", pagina=2)
+
+    nuevos_r, nuevos_b = actualizar_filtros_tras_renombrado(
+        filtros_r,
+        filtros_b,
+        definicion_catalogo("zona"),
+        "Nevera",
+        "  Refrigeración  ",
+    )
+    assert nuevos_r == FiltrosReactivos(
+        busqueda="agua",
+        zona="Refrigeración",
+        ubicacion="Nevera 1",
+        riesgo_alto=True,
+        solo_stock_bajo=True,
+        pagina=3,
+    )
+    assert nuevos_b == filtros_b
+
+
+def test_actualizar_filtros_tras_renombrado_ubicacion_no_toca_zona() -> None:
+    filtros_r = FiltrosReactivos(
+        zona="Nevera", ubicacion="nevera 1", pagina=4
+    )
+    filtros_b = FiltrosBiblioteca(categoria="Genética", pagina=2)
+    nuevos_r, nuevos_b = actualizar_filtros_tras_renombrado(
+        filtros_r,
+        filtros_b,
+        definicion_catalogo("ubicacion"),
+        "Nevera 1",
+        "Nevera uno",
+    )
+    assert nuevos_r == FiltrosReactivos(
+        zona="Nevera", ubicacion="Nevera uno", pagina=4
+    )
+    assert nuevos_b == filtros_b
+
+
+def test_actualizar_filtros_tras_renombrado_categoria_biblioteca() -> None:
+    filtros_r = FiltrosReactivos(zona="Nevera", pagina=2)
+    filtros_b = FiltrosBiblioteca(
+        busqueda="x", categoria="biología celular", pagina=5
+    )
+    nuevos_r, nuevos_b = actualizar_filtros_tras_renombrado(
+        filtros_r,
+        filtros_b,
+        definicion_catalogo("categoria_biblioteca"),
+        "Biología celular",
+        "Biología",
+    )
+    assert nuevos_r == filtros_r
+    assert nuevos_b == FiltrosBiblioteca(
+        busqueda="x", categoria="Biología", pagina=5
+    )
+
+
+def test_actualizar_filtros_tras_renombrado_respeta_catalogo_tildes_y_otros() -> None:
+    filtros_r = FiltrosReactivos(zona="Nevera", pagina=3)
+    filtros_b = FiltrosBiblioteca(categoria="Genética", pagina=2)
+
+    # El mismo texto en otro catálogo es independiente y no actualiza filtros.
+    igual_r, igual_b = actualizar_filtros_tras_renombrado(
+        filtros_r,
+        filtros_b,
+        definicion_catalogo("categoria_reactivo"),
+        "Nevera",
+        "Otra categoría",
+    )
+    assert igual_r == filtros_r
+    assert igual_b == filtros_b
+
+    # Las tildes son significativas en la identidad de la clase.
+    con_tilde = actualizar_filtros_tras_renombrado(
+        FiltrosReactivos(zona="Meson 3 central", pagina=4),
+        filtros_b,
+        definicion_catalogo("zona"),
+        "Mesón 3 central",
+        "Mesón central",
+    )
+    assert con_tilde[0] == FiltrosReactivos(
+        zona="Meson 3 central", pagina=4
+    )
+
+
+def test_actualizar_filtros_tras_renombrado_restablece_si_desaparece() -> None:
+    filtros_r = FiltrosReactivos(
+        zona="Nevera", ubicacion="Nevera 1", pagina=4
+    )
+    filtros_b = FiltrosBiblioteca(categoria="Genética", pagina=3)
+    nuevos_r, nuevos_b = actualizar_filtros_tras_renombrado(
+        filtros_r,
+        filtros_b,
+        definicion_catalogo("zona"),
+        "Nevera",
+        "   ",
+    )
+    assert nuevos_r == FiltrosReactivos(
+        zona=None, ubicacion=None, pagina=1
+    )
+    assert nuevos_b == filtros_b
+
+    sin_categoria_r, sin_categoria_b = actualizar_filtros_tras_renombrado(
+        FiltrosReactivos(),
+        filtros_b,
+        definicion_catalogo("categoria_biblioteca"),
+        "Genética",
+        "",
+    )
+    assert sin_categoria_r == FiltrosReactivos()
+    assert sin_categoria_b == FiltrosBiblioteca(pagina=1)
+
+
+def test_validar_filtros_vigentes_restablece_valores_inexistentes() -> None:
+    reactivos = [
+        _reactivo(1, "A", zona="Nevera", ubicacion="Nevera 1"),
+        _reactivo(2, "B", zona="Estantes", ubicacion="Nevera 1"),
+        _reactivo(3, "C", zona="Nevera", ubicacion="Tramo 2"),
+        _reactivo(4, "D", zona="Mesón 3 central", ubicacion="Mesón 3 central"),
+    ]
+    libros = [
+        _libro(1, "L1", categoria="Genética"),
+        _libro(2, "L2", categoria="Química"),
+    ]
+    vigentes_r = FiltrosReactivos(
+        busqueda="a",
+        zona="Nevera",
+        ubicacion="Nevera 1",
+        riesgo_alto=True,
+        solo_stock_bajo=True,
+        pagina=3,
+    )
+    vigentes_b = FiltrosBiblioteca(
+        busqueda="l", categoria="Genética", pagina=2
+    )
+    assert validar_filtros_vigentes(
+        vigentes_r, vigentes_b, reactivos, libros
+    ) == (vigentes_r, vigentes_b)
+
+    # Zona inexistente (renombrada o sin registros): se restablece y vuelve a 1.
+    zona_obsoleta = FiltrosReactivos(
+        busqueda="a",
+        zona="Congelador",
+        ubicacion="Nevera 1",
+        riesgo_alto=True,
+        pagina=4,
+    )
+    nuevos_r, nuevos_b = validar_filtros_vigentes(
+        zona_obsoleta, vigentes_b, reactivos, libros
+    )
+    assert nuevos_r == FiltrosReactivos(
+        busqueda="a",
+        zona=None,
+        ubicacion="Nevera 1",
+        riesgo_alto=True,
+        pagina=1,
+    )
+    assert nuevos_b == vigentes_b
+
+    # Ubicación existente en otra zona, pero no en el par zona-ubicación activo.
+    par_obsoleto = FiltrosReactivos(
+        zona="Estantes", ubicacion="Tramo 2", pagina=2
+    )
+    nuevos_r, _ = validar_filtros_vigentes(
+        par_obsoleto, vigentes_b, reactivos, libros
+    )
+    assert nuevos_r == FiltrosReactivos(
+        zona="Estantes", ubicacion=None, pagina=1
+    )
+
+    # Ubicación inexistente en cualquier zona.
+    ubicacion_obsoleta = FiltrosReactivos(
+        zona="Nevera", ubicacion="Estante 99", pagina=2
+    )
+    nuevos_r, _ = validar_filtros_vigentes(
+        ubicacion_obsoleta, vigentes_b, reactivos, libros
+    )
+    assert nuevos_r == FiltrosReactivos(
+        zona="Nevera", ubicacion=None, pagina=1
+    )
+
+    # Tilde distinta: la zona sin tilde no existe en el inventario.
+    tilde_obsoleta = FiltrosReactivos(zona="Meson 3 central", pagina=2)
+    nuevos_r, _ = validar_filtros_vigentes(
+        tilde_obsoleta, vigentes_b, reactivos, libros
+    )
+    assert nuevos_r == FiltrosReactivos(zona=None, pagina=1)
+
+    # Categoría de Biblioteca que ya no existe (otra sesión la renombró o
+    # el último registro que la usaba se editó/eliminó).
+    categoria_obsoleta_b = FiltrosBiblioteca(
+        busqueda="l", categoria="Física", pagina=5
+    )
+    _, nuevos_b = validar_filtros_vigentes(
+        vigentes_r, categoria_obsoleta_b, reactivos, libros
+    )
+    assert nuevos_b == FiltrosBiblioteca(busqueda="l", categoria=None, pagina=1)
+
+    # Tilde distinta en categoría: «Genetica» no es «Genética».
+    _, nuevos_b = validar_filtros_vigentes(
+        vigentes_r,
+        FiltrosBiblioteca(categoria="Genetica", pagina=2),
+        reactivos,
+        libros,
+    )
+    assert nuevos_b == FiltrosBiblioteca(categoria=None, pagina=1)
+
+    # Sección no cargada (`None`): sus filtros no se tocan.
+    sin_tocar_r, sin_tocar_b = validar_filtros_vigentes(
+        zona_obsoleta, categoria_obsoleta_b, None, None
+    )
+    assert sin_tocar_r == zona_obsoleta
+    assert sin_tocar_b == categoria_obsoleta_b

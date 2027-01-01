@@ -843,7 +843,8 @@ with db.fabrica_sesiones()() as sesion:
     assert sesion.scalar(select(func.count()).select_from(Reactivo)) == 1
     assert sesion.scalar(select(func.count()).select_from(HistorialCambio)) == 0
 
-# Confirmar elimina, cierra la ficha, conserva filtros y ajusta la página.
+# Confirmar elimina, cierra la ficha, conserva filtros vigentes y ajusta la página.
+# La zona «Nevera» quedó sin registros: el filtro obsoleto se restablece (RF-15).
 s.abrir_ficha(id_reactivo, "reactivos")
 s.pedir_eliminacion()
 assert s.eliminacion_abierto is True
@@ -853,7 +854,7 @@ assert s.eliminacion_abierto is False
 assert s.eliminacion_id is None
 assert s.eliminacion_nombre is None
 assert s.ficha_abierta is False
-assert s.r_zona == "Nevera"
+assert s.r_zona is None
 assert s.r_pagina == 1
 assert s.total_reactivos == 0
 assert s.reactivos_datos == []
@@ -888,7 +889,8 @@ s.pedir_eliminacion()
 s.confirmar_eliminacion()
 assert s.eliminacion_abierto is False
 assert s.ficha_abierta is False
-assert s.b_categoria == "Química"
+# La categoría «Química» quedó sin registros: filtro obsoleto restablecido (RF-15).
+assert s.b_categoria is None
 assert s.b_pagina == 1
 assert s.total_biblioteca == 0
 with db.fabrica_sesiones()() as sesion:
@@ -1657,7 +1659,7 @@ def test_selector_responsable_es_accesible_tokenizado_y_usable_en_movil() -> Non
         "text-overflow: ellipsis",
         "overflow-y: auto",
         "z-index: 60",
-        "min(18rem, calc(100vw - 1.5rem))",
+        "min(260px, calc(100vw - 1.5rem))",
     ):
         assert fragmento in fuente, f"Falta {fragmento!r} en perfil_responsable.py"
     assert "selector-responsable-estado" not in fuente
@@ -2687,6 +2689,69 @@ def test_estado_y_paginas_integran_exportacion_y_descarga() -> None:
     )
     assert "api_transformer" in app
     assert "/exportaciones/" in app
+
+
+_SCRIPT_GUARDIA_RESPONSABLE = r"""
+import os
+from pathlib import Path
+
+from sqlalchemy import select
+
+from inventario_ibe import db
+from inventario_ibe.estado import EstadoConsulta
+from inventario_ibe.models import HistorialCambio, Reactivo, Responsable
+
+ruta = Path(os.environ["INVENTARIO_BD_PRUEBA"])
+db.RUTA_BD_POR_DEFECTO = ruta
+db.init_db(ruta)
+
+s = EstadoConsulta()
+s.cargar_inventario()
+
+# Responsable activo no persistido en la tabla: la guardia lo limpia y avisa.
+s.responsable_activo = "Fantasma"
+s.responsable_recordado = "Fantasma"
+assert s.exigir_responsable_activo() is None
+assert s.responsable_activo is None
+assert s.responsable_recordado == ""
+assert "responsable" in (s.responsable_error or "").lower()
+assert s.puede_escribir is False
+
+# Alta en tabla: la guardia devuelve la grafía vigente de la tabla.
+with db.fabrica_sesiones()() as sesion:
+    sesion.add(Responsable(nombre="Ana Pérez"))
+    sesion.commit()
+s.cargar_responsables()
+s.responsable_activo = "  ana   pérez "
+s.responsable_recordado = "  ana   pérez "
+assert s.exigir_responsable_activo() == "Ana Pérez"
+assert s.responsable_activo == "Ana Pérez"
+assert s.responsable_recordado == "Ana Pérez"
+assert s.responsable_error is None
+assert s.aviso_responsable_modal is None
+
+# Activo caducado: abrir un formulario queda bloqueado sin escribir.
+s.responsable_activo = "Otra Persona"
+s.abrir_formulario_nuevo("reactivos")
+assert s.formulario_abierto is False
+assert s.responsable_activo is None
+assert s.responsable_recordado == ""
+with db.fabrica_sesiones()() as sesion:
+    assert sesion.scalars(select(Reactivo)).all() == []
+    assert sesion.scalars(select(HistorialCambio)).all() == []
+print("gestion-guardia-ok")
+"""
+
+
+def test_estado_guardia_comprueba_vigencia_del_responsable_en_tabla(
+    tmp_path: Path,
+) -> None:
+    salida = _ejecutar_script_gestion(
+        _SCRIPT_GUARDIA_RESPONSABLE,
+        tmp_path / "guardia_responsable.db",
+        "test_estado_guardia_comprueba_vigencia_del_responsable_en_tabla",
+    )
+    assert "gestion-guardia-ok" in salida
 
 
 def test_layout_una_sola_instancia_de_popover_por_viewport() -> None:

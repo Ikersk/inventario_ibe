@@ -31,6 +31,7 @@ from inventario_ibe import branding
 from inventario_ibe.components.boton_tema import boton_tema
 from inventario_ibe.components.marca import marca
 from inventario_ibe.components.perfil_responsable import perfil_responsable
+from inventario_ibe.consulta.filtros import SECCION_CATALOGOS
 
 #: Ancho CSS de la barra lateral en escritorio.
 ANCHO_SIDEBAR = "15rem"
@@ -47,6 +48,7 @@ ALTO_LOGO = "48px"
 # Variables CSS de la paleta de tema con reserva clara (RF-19, RF-21, RF-23).
 _TEMA_FONDO_PAGINA = "var(--tema-fondo-pagina, #E2E8F0)"
 _TEMA_SUPERFICIE = "var(--tema-superficie, #F8FAFC)"
+_TEMA_SUPERFICIE_HOVER = "var(--tema-superficie-hover, #E2E8F0)"
 _TEMA_TEXTO_PRINCIPAL = "var(--tema-texto-principal, #0F172A)"
 _TEMA_TEXTO_SECUNDARIO = "var(--tema-texto-secundario, #475569)"
 _TEMA_BORDE = "var(--tema-borde, #7C8AA0)"
@@ -74,6 +76,21 @@ html, body {{
 }}
 *, *::before, *::after {{
   box-sizing: border-box;
+}}
+.layout-boton-seccion {{
+  border-color: transparent;
+  background-color: transparent;
+  color: {_TEMA_TEXTO_PRINCIPAL};
+}}
+.layout-boton-seccion[aria-current="page"] {{
+  border-color: {_TEMA_ACENTO};
+  background-color: {_TEMA_ACENTO_SUAVE};
+  color: {_TEMA_ACENTO_FUERTE};
+}}
+html.dark .layout-boton-seccion[aria-current="page"] {{
+  border-color: {_TEMA_ACENTO};
+  background-color: {_TEMA_SUPERFICIE_HOVER};
+  color: {_TEMA_TEXTO_PRINCIPAL};
 }}
 .layout-boton-seccion:focus-visible,
 .layout-boton-menu:focus-visible {{
@@ -217,11 +234,14 @@ def _boton_seccion(
     conteo: Any,
     activa: Any,
     on_click: Any,
+    *,
+    mostrar_conteo: bool = True,
 ) -> rx.Component:
-    """Botón de navegación de sección con conteo global y estado activo (RF-5).
+    """Botón de navegación de sección con conteo global y estado activo (RF-5, RF-1).
 
     La sección activa se marca con dos señales visuales (borde y fondo de
-    color) y un estado accesible (`aria-current="page"`).
+    color) y un estado accesible (`aria-current="page"`). Con
+    `mostrar_conteo=False` se omite el contador (sección «Catálogos»).
     """
     estilo: dict[str, Any] = {
         "display": "flex",
@@ -238,25 +258,29 @@ def _boton_seccion(
         "font_weight": "var(--tema-peso-medio, 500)",
         "cursor": "pointer",
         "text_align": "left",
-        "border_color": rx.cond(activa, _TEMA_ACENTO, "transparent"),
-        "background_color": rx.cond(activa, _TEMA_ACENTO_SUAVE, "transparent"),
-        "color": rx.cond(activa, _TEMA_ACENTO_FUERTE, _TEMA_TEXTO_PRINCIPAL),
     }
 
-    return rx.el.button(
+    contenido: list[rx.Component] = [
         rx.el.span(
             etiqueta,
             style={"flex": "1 1 auto", "min_width": "0", "overflow_wrap": "anywhere"},
-        ),
-        rx.el.span(
-            _conteo_legible(conteo),
-            style={
-                "flex_shrink": 0,
-                "font_size": "var(--tema-texto-nivel-4, 12px)",
-                "font_weight": "var(--tema-peso-medio, 500)",
-                "color": _TEMA_TEXTO_SECUNDARIO,
-            },
-        ),
+        )
+    ]
+    if mostrar_conteo:
+        contenido.append(
+            rx.el.span(
+                _conteo_legible(conteo),
+                style={
+                    "flex_shrink": 0,
+                    "font_size": "var(--tema-texto-nivel-4, 12px)",
+                    "font_weight": "var(--tema-peso-medio, 500)",
+                    "color": _TEMA_TEXTO_SECUNDARIO,
+                },
+            )
+        )
+
+    return rx.el.button(
+        *contenido,
         type="button",
         class_name="layout-boton-seccion",
         on_click=on_click,
@@ -274,7 +298,7 @@ def navegacion_secciones(
     on_seleccionar: Any,
     conteo_historial: Any = None,
 ) -> list[rx.Component]:
-    """Botones de navegación de las tres secciones con su conteo global (RF-5)."""
+    """Botones de navegación de las cuatro secciones; Catálogos sin contador (RF-1)."""
     return [
         _boton_seccion(
             "Reactivos y Muestras",
@@ -293,6 +317,13 @@ def navegacion_secciones(
             conteo_historial,
             seccion_activa == "historial",
             on_seleccionar("historial"),
+        ),
+        _boton_seccion(
+            "Catálogos",
+            None,
+            seccion_activa == SECCION_CATALOGOS,
+            on_seleccionar(SECCION_CATALOGOS),
+            mostrar_conteo=False,
         ),
     ]
 
@@ -314,6 +345,8 @@ def barra_lateral(
     on_seleccionar_responsable: Any = None,
     on_cambiar_responsable_entrada: Any = None,
     on_agregar_responsable: Any = None,
+    on_renombrar_responsable: Any = None,
+    on_eliminar_responsable: Any = None,
     responsable_instancia: Any = None,
 ) -> rx.Component:
     """Barra lateral fija de escritorio (RF-1, RF-5, RF-12, RF-13).
@@ -386,6 +419,8 @@ def barra_lateral(
                         on_seleccionar=on_seleccionar_responsable,
                         on_cambiar_entrada=on_cambiar_responsable_entrada,
                         on_agregar=on_agregar_responsable,
+                        on_renombrar=on_renombrar_responsable,
+                        on_eliminar=on_eliminar_responsable,
                         id_prefijo="responsable-sidebar",
                     ),
                     style={"flex": "1 1 auto", "min_width": "0"},
@@ -537,6 +572,8 @@ def drawer_movil(
     on_seleccionar_responsable: Any = None,
     on_cambiar_responsable_entrada: Any = None,
     on_agregar_responsable: Any = None,
+    on_renombrar_responsable: Any = None,
+    on_eliminar_responsable: Any = None,
     responsable_instancia: Any = None,
 ) -> rx.Component:
     """Panel lateral desplegable de móvil con el pie al fondo (RF-7, RF-15, RF-16, RF-20).
@@ -595,6 +632,8 @@ def drawer_movil(
                         on_seleccionar=on_seleccionar_responsable,
                         on_cambiar_entrada=on_cambiar_responsable_entrada,
                         on_agregar=on_agregar_responsable,
+                        on_renombrar=on_renombrar_responsable,
+                        on_eliminar=on_eliminar_responsable,
                         id_prefijo="responsable-drawer",
                     ),
                     style={"flex": "1 1 auto", "min_width": "0"},
@@ -711,6 +750,8 @@ def estructura_consulta(
     on_seleccionar_responsable: Any = None,
     on_cambiar_responsable_entrada: Any = None,
     on_agregar_responsable: Any = None,
+    on_renombrar_responsable: Any = None,
+    on_eliminar_responsable: Any = None,
     responsable_instancia: Any = None,
 ) -> rx.Component:
     """Estructura completa de la página de consulta (RF-1 a RF-7, RF-12 a RF-15).
@@ -740,6 +781,8 @@ def estructura_consulta(
         on_seleccionar_responsable=on_seleccionar_responsable,
         on_cambiar_responsable_entrada=on_cambiar_responsable_entrada,
         on_agregar_responsable=on_agregar_responsable,
+        on_renombrar_responsable=on_renombrar_responsable,
+        on_eliminar_responsable=on_eliminar_responsable,
         responsable_instancia=responsable_instancia,
     )
     superior = barra_superior_movil(drawer_abierto, on_abrir_drawer)
@@ -761,6 +804,8 @@ def estructura_consulta(
         on_seleccionar_responsable=on_seleccionar_responsable,
         on_cambiar_responsable_entrada=on_cambiar_responsable_entrada,
         on_agregar_responsable=on_agregar_responsable,
+        on_renombrar_responsable=on_renombrar_responsable,
+        on_eliminar_responsable=on_eliminar_responsable,
         responsable_instancia=responsable_instancia,
     )
 

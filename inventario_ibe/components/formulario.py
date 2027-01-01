@@ -1,9 +1,10 @@
 """Formularios modales de creación y edición de Reactivo y Biblioteca (RF-9 a RF-13, RF-23).
 
-Usan `extensible_select` para los catálogos abiertos, desplegables fijos para
-estado físico, unidades y niveles NFPA 704, y muestran los errores por campo en
-español con `role="alert"`. Los estilos usan las variables CSS de la paleta de
-tema con reserva clara y son usables en 375 px y con teclado (RNF-3, RNF-4).
+Usan `extensible_select` para los catálogos abiertos (incluidas las unidades de
+cantidad y de concentración), desplegables fijos para estado físico y niveles
+NFPA 704, y muestran los errores por campo en español con `role="alert"`. Los
+estilos usan las variables CSS de la paleta de tema con reserva clara y son
+usables en 375 px y con teclado (RNF-3, RNF-4).
 """
 
 from __future__ import annotations
@@ -14,11 +15,7 @@ import reflex as rx
 
 from inventario_ibe.components.extensible_select import extensible_select
 from inventario_ibe.estado import EstadoConsulta, VALOR_SIN_DATO_FORMULARIO
-from inventario_ibe.gestion.validacion import (
-    ESTADOS_FISICOS,
-    UNIDADES_CANTIDAD,
-    UNIDADES_CONCENTRACION,
-)
+from inventario_ibe.gestion.validacion import ESTADOS_FISICOS
 
 #: Textos visibles en español (RNF-5).
 TEXTO_AGREGAR_NUEVO = "+ Agregar nuevo…"
@@ -458,17 +455,24 @@ def _campos_reactivo() -> rx.Component:
         _input_texto("etiqueta", "Etiqueta"),
         _select_fijo("estado_fisico", "Estado físico", ESTADOS_FISICOS),
         _input_texto("cantidad", "Cantidad", placeholder="Ej.: 2,5 o 1e3"),
-        _select_fijo("unidad", "Unidad", UNIDADES_CANTIDAD, placeholder="Sin unidad"),
+        _campo_extensible(
+            "unidad",
+            "Unidad",
+            EstadoConsulta.catalogo_unidades_cantidad,
+            placeholder="Sin unidad",
+            id_prefijo="formulario-unidad",
+        ),
         _input_texto(
             "concentracion_valor",
             "Concentración",
             placeholder="Ej.: 2,5 o 1e3",
         ),
-        _select_fijo(
+        _campo_extensible(
             "concentracion_unidad",
             "Unidad de concentración",
-            UNIDADES_CONCENTRACION,
+            EstadoConsulta.catalogo_unidades_concentracion,
             placeholder="Sin unidad",
+            id_prefijo="formulario-concentracion-unidad",
         ),
         _input_texto("nro_envases", "Número de envases"),
         _select_fijo("nfpa_salud", "NFPA salud", OPCIONES_NFPA),

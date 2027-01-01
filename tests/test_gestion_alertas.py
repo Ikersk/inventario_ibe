@@ -59,6 +59,34 @@ def test_estado_alerta_ignora_valores_no_numericos_y_booleanos() -> None:
     assert estado_alerta({}) is None
 
 
+def test_nro_envases_no_influye_en_la_alerta_rf31() -> None:
+    for envases in (None, 0, 1, 20, 1000):
+        assert (
+            estado_alerta(
+                {"cantidad": 0, "stock_minimo": None, "nro_envases": envases}
+            )
+            == "agotado"
+        )
+        assert (
+            estado_alerta(
+                {"cantidad": 5, "stock_minimo": 10, "nro_envases": envases}
+            )
+            == "stock_bajo"
+        )
+        assert (
+            estado_alerta(
+                {"cantidad": 16, "stock_minimo": 10, "nro_envases": envases}
+            )
+            is None
+        )
+        assert (
+            estado_alerta(
+                {"cantidad": None, "stock_minimo": 5, "nro_envases": envases}
+            )
+            is None
+        )
+
+
 def test_etiqueta_alerta_en_espanol() -> None:
     assert etiqueta_alerta("agotado") == "Agotado"
     assert etiqueta_alerta("stock_bajo") == "Stock bajo"

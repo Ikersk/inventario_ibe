@@ -3,9 +3,12 @@
 Componente de aplicación que sustituye al formulario fijo de responsable:
 muestra un chip compacto con avatar (inicial o icono de usuario), nombre y
 chevron, y abre un popover Radix controlado con la lista de responsables
-(el activo marcado con icono y peso, no solo color), un divisor fino y la fila
-compacta de alta (campo flexible + botón «Agregar» secundario). Todo se apoya
-en los tokens del sistema de diseño con reserva clara (`var(--tema-..., ...)`).
+(el activo marcado con icono y peso, no solo color), un divisor fino y el alta
+apilada (campo «Nombre del responsable» a ancho completo y botón «Agregar»
+secundario debajo). Cada fila de responsable deja el nombre seleccionable a la
+izquierda y las acciones compactas de icono «Renombrar» y «Eliminar» en la
+misma línea a la derecha (RF-27). Todo se apoya en los tokens del sistema de
+diseño con reserva clara (`var(--tema-..., ...)`).
 """
 
 from __future__ import annotations
@@ -22,6 +25,10 @@ PLACEHOLDER_ENTRADA = "Nombre del responsable"
 ETIQUETA_ENTRADA = "Nombre del responsable nuevo"
 TEXTO_BOTON_AGREGAR = "Agregar"
 ETIQUETA_LISTA_RESPONSABLES = "Responsables"
+TEXTO_ACCION_RENOMBRAR = "Renombrar"
+TEXTO_ACCION_ELIMINAR = "Eliminar"
+PREFIJO_RENOMBRAR_RESPONSABLE = "Renombrar responsable "
+PREFIJO_ELIMINAR_RESPONSABLE = "Eliminar responsable "
 
 # Variables CSS de la paleta y del sistema de diseño con reserva clara.
 _VAR_SUPERFICIE = "var(--tema-superficie, #F8FAFC)"
@@ -68,6 +75,7 @@ ESTILOS_PERFIL_RESPONSABLE = """
 }
 .perfil-responsable-chip:focus-visible,
 .perfil-responsable-opcion:focus-visible,
+.perfil-responsable-accion:focus-visible,
 .perfil-responsable-boton:focus-visible,
 .perfil-responsable-entrada:focus-within {
   outline: 2px solid var(--tema-anillo-foco, #1D4E89);
@@ -104,9 +112,9 @@ ESTILOS_PERFIL_RESPONSABLE = """
 }
 .perfil-responsable-popover {
   z-index: 60 !important;
-  width: min(18rem, calc(100vw - 1.5rem)) !important;
+  width: min(20rem, calc(100vw - 1.5rem)) !important;
+  min-width: min(260px, calc(100vw - 1.5rem)) !important;
   max-width: calc(100vw - 1.5rem) !important;
-  min-width: 0 !important;
   max-height: min(70vh, 24rem);
   overflow-y: auto;
   box-sizing: border-box;
@@ -125,11 +133,20 @@ ESTILOS_PERFIL_RESPONSABLE = """
   max-height: 12rem;
   overflow-y: auto;
 }
+.perfil-responsable-fila {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--tema-espaciado-8, 8px);
+  width: 100%;
+  min-width: 0;
+}
 .perfil-responsable-opcion {
   display: flex;
   align-items: center;
   gap: var(--tema-espaciado-8, 8px);
-  width: 100%;
+  flex: 1 1 auto;
+  width: auto;
   max-width: 100%;
   min-width: 0;
   min-height: 36px;
@@ -168,8 +185,8 @@ ESTILOS_PERFIL_RESPONSABLE = """
 }
 .perfil-responsable-alta {
   display: flex;
-  flex-direction: row;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
   gap: var(--tema-espaciado-8, 8px);
   width: 100%;
   min-width: 0;
@@ -229,6 +246,32 @@ ESTILOS_PERFIL_RESPONSABLE = """
 .perfil-responsable-boton:hover {
   background-color: var(--tema-superficie-hover, #E2E8F0);
 }
+.perfil-responsable-accion {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  border-radius: var(--tema-radio-control, 6px);
+  background-color: transparent;
+  color: var(--tema-texto-secundario, #475569);
+  font-family: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+.perfil-responsable-accion:hover {
+  background-color: var(--tema-superficie-hover, #E2E8F0);
+  color: var(--tema-texto-principal, #0F172A);
+}
+.perfil-responsable-accion-eliminar {
+  color: var(--tema-estado-error-texto, #7F1D1D);
+}
 .perfil-responsable-error {
   margin: var(--tema-espaciado-8, 8px) 0 0;
   color: var(--tema-estado-error-texto, #7F1D1D);
@@ -245,9 +288,16 @@ ESTILOS_PERFIL_RESPONSABLE = """
     min-height: 44px !important;
     height: var(--tema-altura-control-movil, 44px) !important;
   }
+  .perfil-responsable-accion {
+    width: 44px !important;
+    min-width: 44px !important;
+    min-height: 44px !important;
+    height: var(--tema-altura-control-movil, 44px) !important;
+  }
   .perfil-responsable-popover {
-    width: calc(min(80vw, 18rem) - 1.5rem) !important;
-    max-width: calc(min(80vw, 18rem) - 1.5rem) !important;
+    width: min(20rem, calc(100vw - 1.5rem)) !important;
+    min-width: min(260px, calc(100vw - 1.5rem)) !important;
+    max-width: calc(100vw - 1.5rem) !important;
   }
 }
 """
@@ -326,6 +376,20 @@ def _coincide_valor(actual: Any, opcion: Any) -> Any:
     return _texto_limpio_valor(actual) == _texto_limpio_valor(opcion)
 
 
+def etiqueta_renombrar_responsable(nombre: Any) -> Any:
+    """Nombre accesible de la acción «Renombrar» con el responsable (RF-27)."""
+    if isinstance(nombre, rx.Var):
+        return PREFIJO_RENOMBRAR_RESPONSABLE + _texto_limpio_valor(nombre)
+    return f"{PREFIJO_RENOMBRAR_RESPONSABLE}{_texto_limpio_valor(nombre)}"
+
+
+def etiqueta_eliminar_responsable(nombre: Any) -> Any:
+    """Nombre accesible de la acción «Eliminar» con el responsable (RF-27)."""
+    if isinstance(nombre, rx.Var):
+        return PREFIJO_ELIMINAR_RESPONSABLE + _texto_limpio_valor(nombre)
+    return f"{PREFIJO_ELIMINAR_RESPONSABLE}{_texto_limpio_valor(nombre)}"
+
+
 def _script_enfocar(id_elemento: str) -> str:
     return (
         "setTimeout(() => {"
@@ -373,6 +437,8 @@ def _opcion_responsable(
             "title": etiqueta,
         },
         style={
+            "flex": "1 1 auto",
+            "min_width": "0",
             "background_color": _elegir(activa, _VAR_ACENTO_SUAVE, "transparent"),
             "color": _elegir(activa, _VAR_ACENTO_FUERTE, _VAR_TEXTO_PRINCIPAL),
             "font_weight": "var(--tema-peso-medio, 500)",
@@ -392,6 +458,105 @@ def _opcion_sin_responsable(
     )
 
 
+def _boton_accion_responsable(
+    icono: str,
+    etiqueta_accesible: Any,
+    on_click: Any,
+    *,
+    clase: str,
+    es_eliminar: bool = False,
+) -> rx.Component:
+    """Acción compacta de icono sobre un responsable (RF-27).
+
+    El texto visible se sustituye por un icono decorativo; el nombre accesible
+    y el `title` en español incluyen el responsable.
+    """
+    return rx.el.button(
+        rx.icon(
+            icono,
+            size=16,
+            custom_attrs={"aria-hidden": "true"},
+        ),
+        type="button",
+        class_name=f"perfil-responsable-accion {clase}",
+        on_click=on_click,
+        custom_attrs={
+            "aria-label": etiqueta_accesible,
+            "title": etiqueta_accesible,
+        },
+        style={
+            "display": "inline-flex",
+            "align_items": "center",
+            "justify_content": "center",
+            "flex": "0 0 auto",
+            "width": "32px",
+            "height": "32px",
+            "min_width": "32px",
+            "min_height": "32px",
+            "padding": "0",
+            "box_sizing": "border-box",
+            "border": "1px solid transparent",
+            "border_radius": _VAR_RADIO_CONTROL,
+            "background_color": "transparent",
+            "color": _VAR_ERROR_TEXTO if es_eliminar else _VAR_TEXTO_SECUNDARIO,
+            "font_family": "inherit",
+            "line_height": "1",
+            "cursor": "pointer",
+        },
+    )
+
+
+def _fila_opcion_responsable(
+    etiqueta: Any,
+    valor: Any,
+    activa: Any,
+    on_seleccionar: Any,
+    *,
+    on_renombrar: Any = None,
+    on_eliminar: Any = None,
+) -> rx.Component:
+    """Fila de responsable con la selección y las acciones opcionales (RF-27).
+
+    Sin callbacks se devuelve solo la opción, conservando el comportamiento
+    anterior del popover.
+    """
+    acciones: list[rx.Component] = []
+    if on_renombrar is not None:
+        acciones.append(
+            _boton_accion_responsable(
+                "pencil",
+                etiqueta_renombrar_responsable(etiqueta),
+                on_renombrar(valor),
+                clase="perfil-responsable-accion-renombrar",
+            )
+        )
+    if on_eliminar is not None:
+        acciones.append(
+            _boton_accion_responsable(
+                "trash",
+                etiqueta_eliminar_responsable(etiqueta),
+                on_eliminar(valor),
+                clase="perfil-responsable-accion-eliminar",
+                es_eliminar=True,
+            )
+        )
+    if not acciones:
+        return _opcion_responsable(etiqueta, valor, activa, on_seleccionar)
+    return rx.el.div(
+        _opcion_responsable(etiqueta, valor, activa, on_seleccionar),
+        *acciones,
+        class_name="perfil-responsable-fila",
+        style={
+            "display": "flex",
+            "flex_wrap": "nowrap",
+            "align_items": "center",
+            "gap": "var(--tema-espaciado-8, 8px)",
+            "width": "100%",
+            "min_width": "0",
+        },
+    )
+
+
 def _entrada_alta(
     *,
     id_entrada: str,
@@ -399,7 +564,7 @@ def _entrada_alta(
     on_cambiar_entrada: Any,
     descrita_por: str | None,
 ) -> rx.Component:
-    """Campo corto de alta del popover; asocia el error solo si existe (RF-18)."""
+    """Campo de alta apilado del popover; asocia el error solo si existe (RF-18)."""
     attrs: dict[str, Any] = {"aria-label": ETIQUETA_ENTRADA}
     if descrita_por:
         attrs["aria-describedby"] = descrita_por
@@ -412,7 +577,7 @@ def _entrada_alta(
         class_name="perfil-responsable-entrada",
         custom_attrs=attrs,
         style={
-            "flex": "1 1 auto",
+            "flex": "0 0 auto",
             "width": "100%",
             "max_width": "100%",
             "min_width": "0",
@@ -442,9 +607,11 @@ def perfil_responsable(
     on_seleccionar: Any,
     on_cambiar_entrada: Any,
     on_agregar: Any,
+    on_renombrar: Any = None,
+    on_eliminar: Any = None,
     id_prefijo: str = "perfil-responsable",
 ) -> rx.Component:
-    """Chip de perfil con popover controlado del responsable (RF-15 a RF-20).
+    """Chip de perfil con popover controlado del responsable (RF-15 a RF-20, RF-27).
 
     Args:
         nombre: Nombre del responsable activo (o `None` si no hay).
@@ -457,6 +624,10 @@ def perfil_responsable(
         on_seleccionar: Handler que recibe el nombre elegido en la lista.
         on_cambiar_entrada: Handler del cambio de texto del campo de alta.
         on_agregar: Handler del botón «Agregar».
+        on_renombrar: Handler opcional que recibe el responsable a renombrar;
+            sin él no se muestran las acciones de la lista.
+        on_eliminar: Handler opcional que recibe el responsable a eliminar;
+            sin él no se muestran las acciones de la lista.
         id_prefijo: Prefijo único para los `id` HTML de cada instancia.
     """
     id_chip = f"{id_prefijo}-chip"
@@ -485,11 +656,13 @@ def perfil_responsable(
         _opcion_sin_responsable(nombre, on_seleccionar),
         rx.foreach(
             responsables,
-            lambda opcion: _opcion_responsable(
+            lambda opcion: _fila_opcion_responsable(
                 opcion,
                 opcion,
                 _coincide_valor(nombre, opcion),
                 on_seleccionar,
+                on_renombrar=on_renombrar,
+                on_eliminar=on_eliminar,
             ),
         ),
         role="listbox",
@@ -636,6 +809,7 @@ def perfil_responsable(
                             on_click=on_agregar,
                             style={
                                 "flex": "0 0 auto",
+                                "width": "100%",
                                 "min_height": "36px",
                                 "height": _VAR_ALTURA_ESCRITORIO,
                                 "min_width": "44px",
@@ -654,8 +828,8 @@ def perfil_responsable(
                         class_name="perfil-responsable-alta",
                         style={
                             "display": "flex",
-                            "flex_direction": "row",
-                            "align_items": "center",
+                            "flex_direction": "column",
+                            "align_items": "stretch",
                             "gap": "var(--tema-espaciado-8, 8px)",
                             "width": "100%",
                             "min_width": "0",
@@ -686,6 +860,8 @@ def perfil_responsable(
                         _js_expr=(
                             f"(event) => {{ event.preventDefault(); "
                             f"setTimeout(() => {{ "
+                            f"if (document.querySelector('[aria-modal=\"true\"]')) "
+                            f"{{ return; }} "
                             f"var el = document.getElementById({json.dumps(id_chip)}); "
                             f"if (el) {{ el.focus(); }} }}, 0); }}"
                         )
@@ -699,8 +875,9 @@ def perfil_responsable(
                     "color": _VAR_TEXTO_PRINCIPAL,
                     "border": f"1px solid {_VAR_BORDE}",
                     "border_radius": _VAR_RADIO_CONTROL,
+                    "width": "min(20rem, calc(100vw - 1.5rem))",
+                    "min_width": "min(260px, calc(100vw - 1.5rem))",
                     "max_width": "calc(100vw - 1.5rem)",
-                    "min_width": "0",
                     "overflow_y": "auto",
                     "box_sizing": "border-box",
                     "padding": "var(--tema-espaciado-16, 16px)",
