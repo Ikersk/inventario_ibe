@@ -4,14 +4,14 @@ Escritorio (más de 768 px): barra lateral fija a la izquierda con los logos
 institucionales de `branding.py` en un contenedor transparente y de tamaño
 consistente, legible en claro y en oscuro sin fondo añadido, el
 título de la aplicación, la navegación entre «Reactivos y Muestras» y
-«Biblioteca» con sus conteos globales y, al pie, el selector de tema completo y
-el subtítulo institucional. La sección activa se resalta con dos señales
-visuales y `aria-current` (RF-5, RF-12, RF-13).
+«Biblioteca» con sus conteos globales y, al pie, la fila con el chip de perfil
+y el botón de tema, y el subtítulo institucional. La sección activa se resalta
+con dos señales visuales y `aria-current` (RF-5, RF-12, RF-13).
 
 Móvil (768 px o menos, incluido 375 px): la barra lateral se oculta y aparece
-una barra superior fija de altura `3.5rem` con los logos, el selector de tema
-compacto y un botón de menú accesible; al pulsarlo se abre un `rx.drawer` con
-las mismas secciones y conteos, sin selector de tema. El drawer se cierra con
+una barra superior fija de altura `3.5rem` con los logos escalados y un botón
+de menú accesible; al pulsarlo se abre un `rx.drawer` con las mismas secciones
+y conteos, y la fila de chip y botón de tema al pie. El drawer se cierra con
 Escape, con un clic fuera o al elegir una sección y devuelve el foco al botón de
 menú (RF-7, RF-14, RF-15). Toda la estructura evita el desplazamiento horizontal
 con `min-width: 0` y `overflow-wrap: anywhere` (RNF-3).
@@ -28,9 +28,9 @@ from typing import Any
 import reflex as rx
 
 from inventario_ibe import branding
+from inventario_ibe.components.boton_tema import boton_tema
 from inventario_ibe.components.marca import marca
-from inventario_ibe.components.selector_responsable import selector_responsable
-from inventario_ibe.components.selector_tema import selector_tema
+from inventario_ibe.components.perfil_responsable import perfil_responsable
 
 #: Ancho CSS de la barra lateral en escritorio.
 ANCHO_SIDEBAR = "15rem"
@@ -41,26 +41,33 @@ ALTURA_BARRA_MOVIL = "3.5rem"
 #: Punto de corte en píxeles entre escritorio y móvil (RF-7, RNF-3).
 UMBRAL_MOVIL = 768
 
-#: Ancho y alto CSS uniformes de los logos institucionales (RF-17).
-ANCHO_LOGO = "2.25rem"
+#: Altura CSS uniforme de los logos institucionales en escritorio (RF-13).
+ALTO_LOGO = "48px"
 
 # Variables CSS de la paleta de tema con reserva clara (RF-19, RF-21, RF-23).
-_TEMA_FONDO_PAGINA = "var(--tema-fondo-pagina, #F3F4F6)"
-_TEMA_SUPERFICIE = "var(--tema-superficie, #FFFFFF)"
-_TEMA_TEXTO_PRINCIPAL = "var(--tema-texto-principal, #111827)"
-_TEMA_TEXTO_SECUNDARIO = "var(--tema-texto-secundario, #4B5563)"
-_TEMA_BORDE = "var(--tema-borde, #D1D5DB)"
-_TEMA_BORDE_FUERTE = "var(--tema-borde-fuerte, #6B7280)"
-_TEMA_ACENTO = "var(--tema-acento, #1D4ED8)"
-_TEMA_ACENTO_FUERTE = "var(--tema-acento-fuerte, #1E3A8A)"
-_TEMA_ACENTO_SUAVE = "var(--tema-acento-suave, #DBEAFE)"
-_TEMA_ANILLO_FOCO = "var(--tema-anillo-foco, #1D4ED8)"
-_TEMA_OVERLAY = "var(--tema-overlay, rgba(17, 24, 39, 0.45))"
+_TEMA_FONDO_PAGINA = "var(--tema-fondo-pagina, #E2E8F0)"
+_TEMA_SUPERFICIE = "var(--tema-superficie, #F8FAFC)"
+_TEMA_TEXTO_PRINCIPAL = "var(--tema-texto-principal, #0F172A)"
+_TEMA_TEXTO_SECUNDARIO = "var(--tema-texto-secundario, #475569)"
+_TEMA_BORDE = "var(--tema-borde, #7C8AA0)"
+_TEMA_BORDE_FUERTE = "var(--tema-borde-fuerte, #56657A)"
+_TEMA_ACENTO = "var(--tema-acento, #1D4E89)"
+_TEMA_ACENTO_FUERTE = "var(--tema-acento-fuerte, #1C4A82)"
+_TEMA_ACENTO_SUAVE = "var(--tema-acento-suave, #DDE4ED)"
+_TEMA_ANILLO_FOCO = "var(--tema-anillo-foco, #1D4E89)"
+_TEMA_OVERLAY = "var(--tema-overlay, rgba(15, 23, 42, 0.45))"
 
 #: Identificador del botón de menú para devolver el foco tras cerrar el drawer.
 _ID_BOTON_MENU = "boton-menu-drawer"
 
 _ESTILOS_RESPONSIVE = f"""
+:root, .radix-themes, body {{
+  --default-font-family: var(--tema-fuente-sans, Inter, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif) !important;
+  --heading-font-family: var(--tema-fuente-sans, Inter, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif) !important;
+}}
+html, body, h1, h2, h3, h4, h5, h6, p, span, div, button, input, select, textarea, label, th, td, dt, dd, li, a {{
+  font-family: var(--tema-fuente-sans, Inter, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif);
+}}
 html, body {{
   margin: 0;
   padding: 0;
@@ -73,15 +80,25 @@ html, body {{
   outline: 2px solid {_TEMA_ANILLO_FOCO};
   outline-offset: 2px;
 }}
-.layout-aviso-responsable {{
-  display: none;
+.layout-logo img {{
+  object-fit: contain;
 }}
 @media (max-width: {UMBRAL_MOVIL}px) {{
-  .layout-aviso-responsable {{
-    display: block;
-  }}
   .layout-sidebar {{ display: none !important; }}
   .layout-barra-superior {{ display: flex !important; }}
+  .layout-logo {{
+    max-width: 100%;
+    min-width: 0;
+  }}
+  .layout-logo img {{
+    width: auto !important;
+    height: var(--tema-espaciado-32, 32px) !important;
+    max-width: 100% !important;
+    object-fit: contain;
+  }}
+  button, input, select, textarea, [role="combobox"], [role="switch"] {{
+    min-height: var(--tema-altura-control-movil, 44px) !important;
+  }}
   .layout-contenido {{
     margin-left: 0 !important;
     margin-top: {ALTURA_BARRA_MOVIL} !important;
@@ -118,17 +135,38 @@ def _conteo_legible(valor: Any) -> Any:
     return "—" if valor is None else str(valor)
 
 
+def _abierto_para_instancia(
+    abierto: Any,
+    instancia: Any,
+    nombre: str,
+) -> Any:
+    """Abierto solo en la instancia dueña del popover (una por viewport, RF-19)."""
+    if instancia is None:
+        return abierto
+    return rx.cond(instancia == nombre, abierto, False)
+
+
 def _logos() -> list[rx.Component]:
-    """Logos institucionales con su texto alternativo accesible (RF-1, RF-4, RF-17)."""
+    """Logos institucionales a 48 px en escritorio con texto alternativo (RF-13)."""
     return [
-        marca(ruta=branding.LOGO_UCV, ancho=ANCHO_LOGO),
-        marca(ruta=branding.LOGO_CIENCIAS, ancho=ANCHO_LOGO),
+        marca(
+            ruta=branding.LOGO_UCV,
+            ancho=ALTO_LOGO,
+            alto=ALTO_LOGO,
+            class_name="layout-logo",
+        ),
+        marca(
+            ruta=branding.LOGO_CIENCIAS,
+            ancho=ALTO_LOGO,
+            alto=ALTO_LOGO,
+            class_name="layout-logo",
+        ),
     ]
 
 
 def _contenedor_logos(
     *,
-    gap: str = "0.4rem",
+    gap: str = "var(--tema-espaciado-8, 8px)",
     estilo_extra: dict[str, Any] | None = None,
 ) -> rx.Component:
     """Contenedor transparente de los logos institucionales (RF-17).
@@ -162,11 +200,11 @@ def titulo_seccion(texto: str) -> rx.Component:
     return rx.el.h1(
         texto,
         style={
-            "margin": "0 0 0.75rem",
+            "margin": "0 0 var(--tema-espaciado-12, 12px)",
             "color": _TEMA_TEXTO_PRINCIPAL,
-            "font_size": "1.375rem",
-            "font_weight": "700",
-            "letter_spacing": "-0.01em",
+            "font_size": "var(--tema-texto-nivel-1, 22px)",
+            "font_weight": "var(--tema-peso-semi, 600)",
+            "letter_spacing": "-0.02em",
             "line_height": "1.2",
             "min_width": "0",
             "overflow_wrap": "anywhere",
@@ -189,15 +227,15 @@ def _boton_seccion(
         "display": "flex",
         "align_items": "center",
         "justify_content": "space-between",
-        "gap": "0.5rem",
+        "gap": "var(--tema-espaciado-8, 8px)",
         "width": "100%",
         "min_width": "0",
-        "min_height": "2.75rem",
-        "padding": "0.6rem 0.75rem",
-        "border_radius": "8px",
+        "min_height": "var(--tema-altura-control-escritorio, 36px)",
+        "padding": "var(--tema-espaciado-8, 8px) var(--tema-espaciado-12, 12px)",
+        "border_radius": "var(--tema-radio-control, 6px)",
         "border": "1px solid",
-        "font_size": "0.875rem",
-        "font_weight": "600",
+        "font_size": "var(--tema-texto-nivel-3, 14px)",
+        "font_weight": "var(--tema-peso-medio, 500)",
         "cursor": "pointer",
         "text_align": "left",
         "border_color": rx.cond(activa, _TEMA_ACENTO, "transparent"),
@@ -214,8 +252,8 @@ def _boton_seccion(
             _conteo_legible(conteo),
             style={
                 "flex_shrink": 0,
-                "font_size": "0.8125rem",
-                "font_weight": "700",
+                "font_size": "var(--tema-texto-nivel-4, 12px)",
+                "font_weight": "var(--tema-peso-medio, 500)",
                 "color": _TEMA_TEXTO_SECUNDARIO,
             },
         ),
@@ -267,41 +305,46 @@ def barra_lateral(
     *,
     conteo_historial: Any = None,
     responsables: Any = None,
-    responsable_valor: Any = None,
+    responsable_nombre: Any = None,
     responsable_entrada: Any = None,
     responsable_error: Any = None,
+    responsable_abierto: Any = None,
+    on_abrir_popover_responsable: Any = None,
+    on_cerrar_popover_responsable: Any = None,
     on_seleccionar_responsable: Any = None,
     on_cambiar_responsable_entrada: Any = None,
     on_agregar_responsable: Any = None,
+    responsable_instancia: Any = None,
 ) -> rx.Component:
     """Barra lateral fija de escritorio (RF-1, RF-5, RF-12, RF-13).
 
-    Orden: logos, título, navegación y pie con selector de
-    responsable, selector completo de tema y subtítulo institucional. Se oculta a
-    768 px o menos mediante CSS; el comportamiento móvil lo cubren
-    `barra_superior_movil` y `drawer_movil`. El pie usa `margin-top: auto`; si
-    falta altura, la barra lateral hace scroll interno sin desplazar la página.
+    Orden: logos, título, navegación y pie con el chip de perfil del
+    responsable con popover, botón de tema sol/luna y subtítulo
+    institucional. Se oculta a 768 px o menos mediante CSS; el comportamiento
+    móvil lo cubren `barra_superior_movil` y `drawer_movil`. El pie usa
+    `margin-top: auto`; si falta altura, la barra lateral hace scroll interno
+    sin desplazar la página.
     """
     return rx.el.aside(
         rx.el.div(
-            _contenedor_logos(gap="0.6rem"),
+            _contenedor_logos(gap="var(--tema-espaciado-8, 8px)"),
             style={
                 "display": "flex",
                 "align_items": "center",
-                "gap": "0.6rem",
+                "gap": "var(--tema-espaciado-8, 8px)",
                 "width": "100%",
                 "min_width": "0",
-                "padding": "1rem 1rem 0.75rem",
+                "padding": "var(--tema-espaciado-16, 16px) var(--tema-espaciado-16, 16px) var(--tema-espaciado-12, 12px)",
             },
         ),
         rx.el.p(
             branding.TITULO_APLICACION,
             style={
                 "margin": "0",
-                "padding": "0 1rem 0.75rem",
+                "padding": "0 var(--tema-espaciado-16, 16px) var(--tema-espaciado-12, 12px)",
                 "color": _TEMA_TEXTO_PRINCIPAL,
-                "font_size": "0.9375rem",
-                "font_weight": "700",
+                "font_size": "var(--tema-texto-nivel-3, 14px)",
+                "font_weight": "var(--tema-peso-medio, 500)",
                 "line_height": "1.25",
                 "min_width": "0",
                 "overflow_wrap": "anywhere",
@@ -319,30 +362,51 @@ def barra_lateral(
             style={
                 "display": "flex",
                 "flex_direction": "column",
-                "gap": "0.4rem",
+                "gap": "var(--tema-espaciado-8, 8px)",
                 "width": "100%",
                 "min_width": "0",
-                "padding": "0 0.75rem",
+                "padding": "0 var(--tema-espaciado-12, 12px)",
             },
         ),
         rx.el.div(
-            selector_responsable(
-                responsables=responsables,
-                valor=responsable_valor,
-                on_seleccionar=on_seleccionar_responsable,
-                entrada=responsable_entrada,
-                on_cambiar_entrada=on_cambiar_responsable_entrada,
-                on_agregar=on_agregar_responsable,
-                error=responsable_error,
-                id_prefijo="responsable-sidebar",
+            rx.el.div(
+                rx.el.div(
+                    perfil_responsable(
+                        nombre=responsable_nombre,
+                        responsables=responsables,
+                        entrada=responsable_entrada,
+                        error=responsable_error,
+                        abierto=_abierto_para_instancia(
+                            responsable_abierto,
+                            responsable_instancia,
+                            "sidebar",
+                        ),
+                        on_abrir=on_abrir_popover_responsable,
+                        on_cerrar=on_cerrar_popover_responsable,
+                        on_seleccionar=on_seleccionar_responsable,
+                        on_cambiar_entrada=on_cambiar_responsable_entrada,
+                        on_agregar=on_agregar_responsable,
+                        id_prefijo="responsable-sidebar",
+                    ),
+                    style={"flex": "1 1 auto", "min_width": "0"},
+                ),
+                boton_tema(id_prefijo="boton-tema-sidebar"),
+                class_name="layout-pie-fila",
+                style={
+                    "display": "flex",
+                    "flex_direction": "row",
+                    "align_items": "center",
+                    "gap": "var(--tema-espaciado-8, 8px)",
+                    "width": "100%",
+                    "min_width": "0",
+                },
             ),
-            selector_tema(compacto=False),
             rx.el.p(
                 branding.SUBTITULO_INSTITUCIONAL,
                 style={
                     "margin": "0",
                     "color": _TEMA_TEXTO_SECUNDARIO,
-                    "font_size": "0.75rem",
+                    "font_size": "var(--tema-texto-nivel-4, 12px)",
                     "line_height": "1.25",
                     "min_width": "0",
                     "overflow_wrap": "anywhere",
@@ -352,9 +416,9 @@ def barra_lateral(
             style={
                 "display": "flex",
                 "flex_direction": "column",
-                "gap": "0.5rem",
+                "gap": "var(--tema-espaciado-12, 12px)",
                 "margin_top": "auto",
-                "padding": "0.75rem 1rem 1rem",
+                "padding": "var(--tema-espaciado-12, 12px) var(--tema-espaciado-16, 16px) var(--tema-espaciado-16, 16px)",
                 "width": "100%",
                 "min_width": "0",
             },
@@ -384,14 +448,13 @@ def barra_superior_movil(
     drawer_abierto: Any,
     on_abrir_drawer: Any,
 ) -> rx.Component:
-    """Barra superior fija de móvil con logos, selector compacto y menú (RF-7, RF-14)."""
+    """Barra superior fija de móvil con logos escalados y botón de menú (RF-14, RF-21)."""
     return rx.el.header(
         _contenedor_logos(
-            gap="0.4rem",
+            gap="var(--tema-espaciado-8, 8px)",
             estilo_extra={"flex": "0 1 auto"},
         ),
         rx.el.div(
-            selector_tema(compacto=True),
             rx.el.button(
                 "Menú",
                 id=_ID_BOTON_MENU,
@@ -407,17 +470,17 @@ def barra_superior_movil(
                     "display": "flex",
                     "align_items": "center",
                     "justify_content": "center",
-                    "min_height": "2.75rem",
+                    "min_height": "var(--tema-altura-control-escritorio, 36px)",
                     "min_width": "2.75rem",
-                    "padding": "0.5rem 0.9rem",
+                    "padding": "var(--tema-espaciado-8, 8px) var(--tema-espaciado-16, 16px)",
                     "border": "1px solid",
                     "border_color": _TEMA_BORDE_FUERTE,
-                    "border_radius": "8px",
+                    "border_radius": "var(--tema-radio-control, 6px)",
                     "background_color": _TEMA_SUPERFICIE,
                     "color": _TEMA_TEXTO_PRINCIPAL,
                     "font_family": "inherit",
-                    "font_size": "0.875rem",
-                    "font_weight": "600",
+                    "font_size": "var(--tema-texto-nivel-3, 14px)",
+                    "font_weight": "var(--tema-peso-medio, 500)",
                     "cursor": "pointer",
                     "flex_shrink": 0,
                 },
@@ -425,7 +488,7 @@ def barra_superior_movil(
             style={
                 "display": "flex",
                 "align_items": "center",
-                "gap": "0.5rem",
+                "gap": "var(--tema-espaciado-8, 8px)",
                 "margin_left": "auto",
                 "min_width": "0",
                 "flex_shrink": 0,
@@ -440,13 +503,13 @@ def barra_superior_movil(
             "display": "flex",
             "align_items": "center",
             "justify_content": "space-between",
-            "gap": "0.5rem",
+            "gap": "var(--tema-espaciado-8, 8px)",
             "width": "100%",
             "min_width": "0",
             "height": ALTURA_BARRA_MOVIL,
             "min_height": ALTURA_BARRA_MOVIL,
             "max_height": ALTURA_BARRA_MOVIL,
-            "padding": "0.375rem 0.75rem",
+            "padding": "var(--tema-espaciado-8, 8px) var(--tema-espaciado-12, 12px)",
             "background_color": _TEMA_SUPERFICIE,
             "border_bottom": f"1px solid {_TEMA_BORDE}",
             "z_index": 30,
@@ -465,14 +528,18 @@ def drawer_movil(
     *,
     conteo_historial: Any = None,
     responsables: Any = None,
-    responsable_valor: Any = None,
+    responsable_nombre: Any = None,
     responsable_entrada: Any = None,
     responsable_error: Any = None,
+    responsable_abierto: Any = None,
+    on_abrir_popover_responsable: Any = None,
+    on_cerrar_popover_responsable: Any = None,
     on_seleccionar_responsable: Any = None,
     on_cambiar_responsable_entrada: Any = None,
     on_agregar_responsable: Any = None,
+    responsable_instancia: Any = None,
 ) -> rx.Component:
-    """Panel lateral desplegable de móvil, sin selector de tema (RF-7, RF-15, RF-20).
+    """Panel lateral desplegable de móvil con el pie al fondo (RF-7, RF-15, RF-16, RF-20).
 
     `rx.drawer` se cierra con Escape y con un clic fuera de él (comportamiento
     nativo del componente Radix subyacente); al elegir una sección el
@@ -481,34 +548,24 @@ def drawer_movil(
     """
     contenido = rx.el.nav(
         rx.el.div(
-            _contenedor_logos(gap="0.4rem"),
+            _contenedor_logos(gap="var(--tema-espaciado-8, 8px)"),
             style={
                 "display": "flex",
                 "align_items": "center",
-                "gap": "0.4rem",
+                "gap": "var(--tema-espaciado-8, 8px)",
                 "min_width": "0",
-                "padding": "0 0 0.75rem",
+                "padding": "0 0 var(--tema-espaciado-12, 12px)",
             },
         ),
         rx.drawer.title(
             branding.TITULO_APLICACION,
             style={
                 "margin": "0",
-                "padding": "0 0 0.25rem",
+                "padding": "0 0 var(--tema-espaciado-8, 8px)",
                 "color": _TEMA_TEXTO_PRINCIPAL,
-                "font_size": "0.875rem",
-                "font_weight": "700",
+                "font_size": "var(--tema-texto-nivel-3, 14px)",
+                "font_weight": "var(--tema-peso-medio, 500)",
                 "line_height": "1.25",
-                "min_width": "0",
-                "overflow_wrap": "anywhere",
-            },
-        ),
-        rx.drawer.description(
-            branding.SUBTITULO_INSTITUCIONAL,
-            style={
-                "margin": "0 0 0.75rem",
-                "color": _TEMA_TEXTO_SECUNDARIO,
-                "font_size": "0.75rem",
                 "min_width": "0",
                 "overflow_wrap": "anywhere",
             },
@@ -521,20 +578,56 @@ def drawer_movil(
             conteo_historial=conteo_historial,
         ),
         rx.el.div(
-            selector_responsable(
-                responsables=responsables,
-                valor=responsable_valor,
-                on_seleccionar=on_seleccionar_responsable,
-                entrada=responsable_entrada,
-                on_cambiar_entrada=on_cambiar_responsable_entrada,
-                on_agregar=on_agregar_responsable,
-                error=responsable_error,
-                id_prefijo="responsable-drawer",
+            rx.el.div(
+                rx.el.div(
+                    perfil_responsable(
+                        nombre=responsable_nombre,
+                        responsables=responsables,
+                        entrada=responsable_entrada,
+                        error=responsable_error,
+                        abierto=_abierto_para_instancia(
+                            responsable_abierto,
+                            responsable_instancia,
+                            "drawer",
+                        ),
+                        on_abrir=on_abrir_popover_responsable,
+                        on_cerrar=on_cerrar_popover_responsable,
+                        on_seleccionar=on_seleccionar_responsable,
+                        on_cambiar_entrada=on_cambiar_responsable_entrada,
+                        on_agregar=on_agregar_responsable,
+                        id_prefijo="responsable-drawer",
+                    ),
+                    style={"flex": "1 1 auto", "min_width": "0"},
+                ),
+                boton_tema(id_prefijo="boton-tema-drawer"),
+                class_name="layout-pie-fila",
+                style={
+                    "display": "flex",
+                    "flex_direction": "row",
+                    "align_items": "center",
+                    "gap": "var(--tema-espaciado-8, 8px)",
+                    "width": "100%",
+                    "min_width": "0",
+                },
+            ),
+            rx.drawer.description(
+                branding.SUBTITULO_INSTITUCIONAL,
+                style={
+                    "margin": "0",
+                    "color": _TEMA_TEXTO_SECUNDARIO,
+                    "font_size": "var(--tema-texto-nivel-4, 12px)",
+                    "min_width": "0",
+                    "overflow_wrap": "anywhere",
+                },
             ),
             style={
+                "display": "flex",
+                "flex_direction": "column",
+                "gap": "var(--tema-espaciado-12, 12px)",
                 "width": "100%",
                 "min_width": "0",
-                "padding_top": "0.75rem",
+                "margin_top": "auto",
+                "padding_top": "var(--tema-espaciado-12, 12px)",
                 "border_top": f"1px solid {_TEMA_BORDE}",
             },
         ),
@@ -542,14 +635,28 @@ def drawer_movil(
         style={
             "display": "flex",
             "flex_direction": "column",
-            "gap": "0.4rem",
+            "gap": "var(--tema-espaciado-8, 8px)",
+            "flex": "1 1 auto",
             "width": "100%",
             "min_width": "0",
-            "padding": "1rem 0.75rem",
+            "height": "100%",
+            "min_height": "100%",
+            "box_sizing": "border-box",
+            "padding": "var(--tema-espaciado-16, 16px) var(--tema-espaciado-12, 12px)",
             "overflow_y": "auto",
             "color": _TEMA_TEXTO_PRINCIPAL,
         },
     )
+
+    abierto_drawer = _abierto_para_instancia(
+        responsable_abierto,
+        responsable_instancia,
+        "drawer",
+    )
+    if isinstance(abierto_drawer, rx.Var):
+        dismissible = rx.cond(abierto_drawer, False, True)
+    else:
+        dismissible = not bool(abierto_drawer)
 
     return rx.drawer.root(
         rx.drawer.portal(
@@ -578,6 +685,7 @@ def drawer_movil(
         ),
         open=abierto,
         on_open_change=on_cerrar,
+        dismissible=dismissible,
         direction="left",
     )
 
@@ -594,20 +702,25 @@ def estructura_consulta(
     *,
     conteo_historial: Any = None,
     responsables: Any = None,
-    responsable_valor: Any = None,
+    responsable_nombre: Any = None,
     responsable_entrada: Any = None,
     responsable_error: Any = None,
+    responsable_abierto: Any = None,
+    on_abrir_popover_responsable: Any = None,
+    on_cerrar_popover_responsable: Any = None,
     on_seleccionar_responsable: Any = None,
     on_cambiar_responsable_entrada: Any = None,
     on_agregar_responsable: Any = None,
+    responsable_instancia: Any = None,
 ) -> rx.Component:
     """Estructura completa de la página de consulta (RF-1 a RF-7, RF-12 a RF-15).
 
     Compone la barra lateral de escritorio, la barra superior y el drawer de
-    móvil, y el contenido de la sección activa. El selector de responsable se
-    monta en el pie de la barra lateral y en el drawer. Los estilos responsivos
-    alternan entre `.layout-sidebar` y `.layout-barra-superior` según el ancho
-    de la ventana: solo una versión del selector queda visible y accesible.
+    móvil, y el contenido de la sección activa. El chip de perfil del
+    responsable con su popover se monta en el pie de la barra lateral y en el
+    drawer. Los estilos responsivos alternan entre `.layout-sidebar` y
+    `.layout-barra-superior` según el ancho de la ventana: solo una versión del
+    chip queda visible y accesible.
     """
     seccion = contenido_seccion if contenido_seccion is not None else rx.el.div()
 
@@ -618,12 +731,16 @@ def estructura_consulta(
         on_seleccionar_seccion,
         conteo_historial=conteo_historial,
         responsables=responsables,
-        responsable_valor=responsable_valor,
+        responsable_nombre=responsable_nombre,
         responsable_entrada=responsable_entrada,
         responsable_error=responsable_error,
+        responsable_abierto=responsable_abierto,
+        on_abrir_popover_responsable=on_abrir_popover_responsable,
+        on_cerrar_popover_responsable=on_cerrar_popover_responsable,
         on_seleccionar_responsable=on_seleccionar_responsable,
         on_cambiar_responsable_entrada=on_cambiar_responsable_entrada,
         on_agregar_responsable=on_agregar_responsable,
+        responsable_instancia=responsable_instancia,
     )
     superior = barra_superior_movil(drawer_abierto, on_abrir_drawer)
     panel = drawer_movil(
@@ -635,12 +752,16 @@ def estructura_consulta(
         on_cerrar_drawer,
         conteo_historial=conteo_historial,
         responsables=responsables,
-        responsable_valor=responsable_valor,
+        responsable_nombre=responsable_nombre,
         responsable_entrada=responsable_entrada,
         responsable_error=responsable_error,
+        responsable_abierto=responsable_abierto,
+        on_abrir_popover_responsable=on_abrir_popover_responsable,
+        on_cerrar_popover_responsable=on_cerrar_popover_responsable,
         on_seleccionar_responsable=on_seleccionar_responsable,
         on_cambiar_responsable_entrada=on_cambiar_responsable_entrada,
         on_agregar_responsable=on_agregar_responsable,
+        responsable_instancia=responsable_instancia,
     )
 
     return rx.el.div(
@@ -649,34 +770,6 @@ def estructura_consulta(
         superior,
         panel,
         rx.el.main(
-            rx.cond(
-                responsable_error,
-                rx.el.div(
-                    rx.el.p(
-                        responsable_error,
-                        role="alert",
-                        style={
-                            "margin": "0",
-                            "color": _TEMA_TEXTO_PRINCIPAL,
-                            "font_size": "0.875rem",
-                            "font_weight": "600",
-                            "min_width": "0",
-                            "overflow_wrap": "anywhere",
-                        },
-                    ),
-                    class_name="layout-aviso-responsable",
-                    style={
-                        "margin": "0.75rem 1rem 0",
-                        "padding": "0.6rem 0.75rem",
-                        "background_color": "var(--tema-estado-error-fondo, #FEF2F2)",
-                        "border": "1px solid var(--tema-estado-error-borde, #B91C1C)",
-                        "border_radius": "8px",
-                        "box_sizing": "border-box",
-                        "min_width": "0",
-                    },
-                ),
-                rx.fragment(),
-            ),
             seccion,
             custom_attrs={"aria-label": "Contenido de la sección"},
             class_name="layout-contenido",
@@ -687,7 +780,7 @@ def estructura_consulta(
                 "margin": "0",
                 # Reserva espacio inferior para que la marca fija de Reflex no
                 # tape la paginación ni otros controles al final de la página.
-                "padding": "0 0 4rem",
+                "padding": "0 0 var(--tema-espaciado-32, 32px)",
                 "box_sizing": "border-box",
                 "overflow_wrap": "anywhere",
             },

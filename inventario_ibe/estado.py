@@ -142,6 +142,9 @@ _ID_FOCO_FORMULARIO_BIBLIOTECA = "formulario-campo-titulo"
 _ID_FOCO_DESCUENTO = "descuento-cantidad"
 _ID_FOCO_FICHA = "ficha-titulo"
 
+#: Identificador del aviso de responsable dentro de la ficha (RF-17, RF-20).
+_ID_AVISO_RESPONSABLE_FICHA = "ficha-aviso-responsable"
+
 
 def _id_foco_formulario(origen: str | None) -> str:
     if origen == SECCION_BIBLIOTECA:
@@ -155,6 +158,26 @@ def _script_enfocar(id_elemento: str) -> str:
         "setTimeout(() => {"
         f" const el = document.getElementById('{id_elemento}');"
         " el && el.focus();"
+        " }, 60);"
+    )
+
+
+def _script_enfocar_entrada_responsable() -> str:
+    """Enfoca el campo de alta visible del popover tras un error de validación."""
+    return (
+        "setTimeout(() => {"
+        " var nodos = document.querySelectorAll('.perfil-responsable-entrada');"
+        " var visible = null;"
+        " for (var i = 0; i < nodos.length; i += 1) {"
+        "   var nodo = nodos[i];"
+        "   if (nodo && nodo.getBoundingClientRect().width > 0) {"
+        "     visible = nodo; break;"
+        "   }"
+        " }"
+        " if (!visible) { return; }"
+        " var campo = visible.matches('input')"
+        "   ? visible : visible.querySelector('input');"
+        " if (campo) { campo.focus(); }"
         " }, 60);"
     )
 
@@ -644,6 +667,10 @@ class EstadoConsulta(rx.State):
     responsables: list[str] = []
     responsable_entrada: str = ""
     responsable_error: str | None = None
+    popover_responsable_abierto: bool = False
+    popover_responsable_instancia: str = "sidebar"
+    aviso_responsable_modal: str | None = None
+    ancho_ventana: int = 1280
     # Recordado por navegador en `localStorage`; Reflex tolera almacenamiento bloqueado.
     responsable_recordado: str = rx.LocalStorage(
         "", name=CLAVE_ALMACENAMIENTO_RESPONSABLE
@@ -1064,13 +1091,13 @@ class EstadoConsulta(rx.State):
         self._cargar_responsables()
         self._restaurar_responsable()
 
-    @rx.event
-    def seleccionar_responsable(self, nombre: str | None = None) -> None:
-        """Elige un responsable conocido como responsable activo (RF-1, RF-3)."""
+    def _aplicar_seleccion_responsable(self, nombre: str | None) -> None:
+        """Aplica una selección o limpieza y cierra el popover solo con éxito."""
         if nombre in (None, "", VALOR_SIN_RESPONSABLE):
             self.responsable_activo = None
             self.responsable_recordado = ""
             self.responsable_error = None
+            self.popover_responsable_abierto = False
             return
         if not self.responsables:
             self._cargar_responsables()
@@ -1081,6 +1108,52 @@ class EstadoConsulta(rx.State):
         self.responsable_activo = encontrado
         self.responsable_recordado = encontrado
         self.responsable_error = None
+        self.aviso_responsable_modal = None
+        self.popover_responsable_abierto = False
+
+    @rx.event
+    def actualizar_ancho_ventana(self, ancho: int = 1280, alto: int = 0) -> None:
+        """Registra el ancho de ventana para distinguir escritorio y móvil (RF-19)."""
+        try:
+            self.ancho_ventana = int(ancho)
+        except (TypeError, ValueError):
+            self.ancho_ventana = 1280
+
+    @rx.event
+    def inicializar_ancho_ventana(self) -> Any:
+        """Solicita al cliente el ancho inicial de la ventana (RF-19, RF-20)."""
+        return rx.call_script(
+            "window.innerWidth",
+            callback=EstadoConsulta.actualizar_ancho_ventana,
+        )
+
+    @rx.var(cache=True)
+    def es_movil(self) -> bool:
+        """`True` cuando el ancho de ventana entra en el breakpoint móvil (RF-19)."""
+        return self.ancho_ventana <= 768
+
+    @rx.event
+    def abrir_popover_responsable(self, abierto: bool | None = True) -> None:
+        """Abre el popover del responsable en la instancia visible (RF-19)."""
+        valor = True if abierto is None else bool(abierto)
+        self.popover_responsable_abierto = valor
+        if valor:
+            self.popover_responsable_instancia = "drawer" if self.es_movil else "sidebar"
+
+    @rx.event
+    def cerrar_popover_responsable(self) -> None:
+        """Cierra el popover del responsable (Escape, clic fuera o selección)."""
+        self.popover_responsable_abierto = False
+
+    @rx.event
+    def seleccionar_responsable(self, nombre: str | None = None) -> None:
+        """Elige un responsable conocido como activo y cierra el popover (RF-1, RF-3)."""
+        self._aplicar_seleccion_responsable(nombre)
+
+    @rx.event
+    def elegir_responsable(self, nombre: str | None = None) -> None:
+        """Elige un responsable desde la lista del popover y lo cierra si acierta."""
+        self._aplicar_seleccion_responsable(nombre)
 
     @rx.event
     def cambiar_responsable_entrada(self, valor: str = "") -> None:
@@ -1090,32 +1163,57 @@ class EstadoConsulta(rx.State):
             self.responsable_error = None
 
     @rx.event
-    def agregar_responsable(self) -> None:
-        """Valida y agrega un nombre nuevo a la tabla compartida; lo deja activo (RF-2)."""
+    def agregar_responsable(self) -> Any:
+        """Valida y agrega un nombre nuevo; cierra el popover solo con éxito (RF-18)."""
         try:
             normalizado = escritura.agregar_responsable(
                 self.responsable_entrada, datetime.now()
             )
         except ValueError as error:
             self.responsable_error = str(error) or "El nombre del responsable no es válido."
-            return
+            return rx.call_script(_script_enfocar_entrada_responsable())
         except Exception:
             self.responsable_error = (
                 "No se pudo agregar el responsable. Inténtalo de nuevo."
             )
-            return
+            return rx.call_script(_script_enfocar_entrada_responsable())
         self._cargar_responsables()
         self.responsable_activo = normalizado
         self.responsable_recordado = normalizado
         self.responsable_entrada = ""
         self.responsable_error = None
+        self.popover_responsable_abierto = False
+        return None
+
+    def _hay_dialogo_modal_abierto(self) -> bool:
+        """Indica si la ficha o el formulario modal están abiertos (RF-17)."""
+        return bool(self.ficha_abierta or self.formulario_abierto)
 
     def exigir_responsable_activo(self) -> str | None:
-        """Devuelve el responsable activo o fija el aviso de RF-4 y devuelve `None`."""
+        """Devuelve el responsable activo o muestra el aviso sin anidar modales.
+
+        Si la ficha o el formulario modal están abiertos, el aviso se muestra
+        dentro del diálogo activo (`aviso_responsable_modal`) y no se abre el
+        cajón ni el popover, evitando dos modales superpuestos (RF-17, RF-20).
+        Desde la vista principal mantiene el comportamiento del popover.
+        """
         activo = self.responsable_activo
         if activo is not None and activo.strip():
+            self.aviso_responsable_modal = None
             return activo
+        if self._hay_dialogo_modal_abierto():
+            self.aviso_responsable_modal = MENSAJE_SELECCIONAR_RESPONSABLE
+            self.responsable_error = MENSAJE_SELECCIONAR_RESPONSABLE
+            self.popover_responsable_abierto = False
+            return None
+        self.aviso_responsable_modal = None
         self.responsable_error = MENSAJE_SELECCIONAR_RESPONSABLE
+        if self.es_movil:
+            self.popover_responsable_instancia = "drawer"
+            self.drawer_abierto = True
+        else:
+            self.popover_responsable_instancia = "sidebar"
+        self.popover_responsable_abierto = True
         return None
 
     @rx.var(cache=True)
@@ -1227,6 +1325,10 @@ class EstadoConsulta(rx.State):
         if origen is not None and origen not in SECCIONES_INVENTARIO:
             return
         if self.exigir_responsable_activo() is None:
+            if self.ficha_abierta:
+                return rx.call_script(
+                    _script_enfocar(_ID_AVISO_RESPONSABLE_FICHA)
+                )
             return
         id_efectivo = id_registro if id_registro is not None else self.ficha_id
         origen_efectivo = (
@@ -1298,6 +1400,7 @@ class EstadoConsulta(rx.State):
             return rx.call_script(_script_enfocar(_ID_FOCO_FICHA))
         self.ficha_modo = FICHA_MODO_DETALLE
         self.ficha_abierta = False
+        self.aviso_responsable_modal = None
         return None
 
     # ------------------------------------------------------------------
@@ -1334,6 +1437,10 @@ class EstadoConsulta(rx.State):
     ) -> Any:
         if self.exigir_responsable_activo() is None:
             self.descuento_abierto = False
+            if self.ficha_abierta:
+                return rx.call_script(
+                    _script_enfocar(_ID_AVISO_RESPONSABLE_FICHA)
+                )
             return
         if origen is not None and origen != SECCION_REACTIVOS:
             return
@@ -1494,6 +1601,10 @@ class EstadoConsulta(rx.State):
     ) -> None:
         if self.exigir_responsable_activo() is None:
             self.eliminacion_abierto = False
+            if self.ficha_abierta:
+                return rx.call_script(
+                    _script_enfocar(_ID_AVISO_RESPONSABLE_FICHA)
+                )
             return
         id_efectivo = id_registro if id_registro is not None else self.ficha_id
         origen_efectivo = (
@@ -1793,6 +1904,8 @@ class EstadoConsulta(rx.State):
             self._aplicar_filtros_biblioteca(nuevos_b)
         self.seccion_activa = seccion
         self.drawer_abierto = False
+        if self.popover_responsable_instancia == "drawer":
+            self.popover_responsable_abierto = False
         self._asegurar_carga(seccion)
 
     @rx.event
@@ -1804,6 +1917,8 @@ class EstadoConsulta(rx.State):
     def cerrar_drawer(self) -> None:
         """Cierra el panel lateral de navegación en móvil (RF-7)."""
         self.drawer_abierto = False
+        if self.popover_responsable_instancia == "drawer":
+            self.popover_responsable_abierto = False
 
     @rx.event
     def alternar_drawer(self) -> None:
@@ -2041,6 +2156,7 @@ class EstadoConsulta(rx.State):
     @rx.event
     def abrir_ficha(self, id_registro: int, origen: str | None = None) -> None:
         """Abre la ficha del registro indicado guardando su origen (RF-38, RF-7)."""
+        self.aviso_responsable_modal = None
         self.ficha_id = id_registro
         self.ficha_origen = (
             origen if origen in SECCIONES_INVENTARIO else self.seccion_activa
@@ -2057,6 +2173,7 @@ class EstadoConsulta(rx.State):
             self._limpiar_estado_descuento()
         self.ficha_modo = FICHA_MODO_DETALLE
         self.ficha_abierta = False
+        self.aviso_responsable_modal = None
 
     # ------------------------------------------------------------------
     # Derivados: disponibilidad y carga
@@ -2504,6 +2621,29 @@ class EstadoConsulta(rx.State):
         return []
 
     @rx.var(cache=True)
+    def ficha_resumen(self) -> list[dict[str, object]]:
+        """Resumen rápido de la ficha abierta (RF-28, RF-29)."""
+        if self.ficha_origen == SECCION_REACTIVOS:
+            if not self.reactivos_disponible:
+                return []
+            registro = self._registro_por_id(
+                self.reactivos_datos, self.ficha_id
+            )
+            if registro is None:
+                return []
+            return formato.resumen_rapido_ficha(registro, SECCION_REACTIVOS)
+        if self.ficha_origen == SECCION_BIBLIOTECA:
+            if not self.biblioteca_disponible:
+                return []
+            registro = self._registro_por_id(
+                self.biblioteca_datos, self.ficha_id
+            )
+            if registro is None:
+                return []
+            return formato.resumen_rapido_ficha(registro, SECCION_BIBLIOTECA)
+        return []
+
+    @rx.var(cache=True)
     def ficha_bloques(self) -> list[dict[str, str]]:
         """Vista plana de bloques de la ficha para las vistas heredadas (RF-8)."""
         return [
@@ -2523,6 +2663,42 @@ class EstadoConsulta(rx.State):
         if registro is None:
             return None
         return alertas.estado_alerta(registro)
+
+    def _registro_ficha_actual(self) -> dict[str, Any] | None:
+        """Registro de la ficha abierta según su origen, o `None` si no existe."""
+        if self.ficha_origen == SECCION_REACTIVOS:
+            if not self.reactivos_disponible:
+                return None
+            return self._registro_por_id(self.reactivos_datos, self.ficha_id)
+        if self.ficha_origen == SECCION_BIBLIOTECA:
+            if not self.biblioteca_disponible:
+                return None
+            return self._registro_por_id(self.biblioteca_datos, self.ficha_id)
+        return None
+
+    @rx.var(cache=True)
+    def ficha_nfpa_salud(self) -> int | None:
+        """Nivel NFPA de salud del registro abierto para el indicador de la ficha."""
+        registro = self._registro_ficha_actual()
+        return registro.get("nfpa_salud") if registro else None
+
+    @rx.var(cache=True)
+    def ficha_nfpa_inflamabilidad(self) -> int | None:
+        """Nivel NFPA de inflamabilidad del registro abierto."""
+        registro = self._registro_ficha_actual()
+        return registro.get("nfpa_inflamabilidad") if registro else None
+
+    @rx.var(cache=True)
+    def ficha_nfpa_reactividad(self) -> int | None:
+        """Nivel NFPA de reactividad del registro abierto."""
+        registro = self._registro_ficha_actual()
+        return registro.get("nfpa_reactividad") if registro else None
+
+    @rx.var(cache=True)
+    def ficha_nfpa_especifico(self) -> str | None:
+        """Peligro específico NFPA del registro abierto."""
+        registro = self._registro_ficha_actual()
+        return registro.get("nfpa_especifico") if registro else None
 
     @rx.var(cache=True)
     def ficha_titulo(self) -> str:

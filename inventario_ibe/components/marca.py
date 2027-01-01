@@ -41,13 +41,13 @@ _ESTILO_CONTENEDOR = {
 }
 
 _ESTILO_FALLBACK_BASE = {
-    "font_size": "0.75rem",
-    "font_weight": "700",
+    "font_size": "var(--tema-texto-nivel-4, 12px)",
+    "font_weight": "var(--tema-peso-medio, 500)",
     "line_height": "1.15",
     "max_width": "100%",
     "overflow_wrap": "anywhere",
     "text_align": "center",
-    "color": "var(--tema-texto-principal, #111827)",
+    "color": "var(--tema-texto-principal, #0F172A)",
 }
 
 

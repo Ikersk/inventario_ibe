@@ -16,18 +16,18 @@ import reflex as rx
 AUSENTE = "—"
 
 # Tokens de la paleta de tema con reserva clara (RF-19, RF-21).
-_TEMA_TEXTO_PRINCIPAL = "var(--tema-texto-principal, #111827)"
-_TEMA_TEXTO_SECUNDARIO = "var(--tema-texto-secundario, #4B5563)"
-_TEMA_ACENTO = "var(--tema-acento, #1D4ED8)"
-_TEMA_ACENTO_FUERTE = "var(--tema-acento-fuerte, #1E3A8A)"
-_TEMA_ACENTO_SUAVE = "var(--tema-acento-suave, #DBEAFE)"
-_TEMA_SUPERFICIE_TARJETA = "var(--tema-superficie-tarjeta, #FFFFFF)"
-_TEMA_BORDE_FUERTE = "var(--tema-borde-fuerte, #6B7280)"
+_TEMA_TEXTO_PRINCIPAL = "var(--tema-texto-principal, #0F172A)"
+_TEMA_TEXTO_SECUNDARIO = "var(--tema-texto-secundario, #475569)"
+_TEMA_ACENTO = "var(--tema-acento, #1D4E89)"
+_TEMA_ACENTO_FUERTE = "var(--tema-acento-fuerte, #1C4A82)"
+_TEMA_ACENTO_SUAVE = "var(--tema-acento-suave, #DDE4ED)"
+_TEMA_SUPERFICIE_TARJETA = "var(--tema-superficie-tarjeta, #F8FAFC)"
+_TEMA_BORDE_FUERTE = "var(--tema-borde-fuerte, #56657A)"
 
 #: Reglas de foco visibles para las tarjetas KPI (RNF-4).
 ESTILOS_KPI = """
 .kpi-tarjeta:focus-visible {
-  outline: 2px solid var(--tema-anillo-foco, #1D4ED8);
+  outline: 2px solid var(--tema-anillo-foco, #1D4E89);
   outline-offset: 2px;
 }
 .kpi-tarjeta {
@@ -86,13 +86,13 @@ def tarjeta_kpi(
         "display": "flex",
         "align_items": "center",
         "justify_content": "space-between",
-        "gap": "0.5rem",
+        "gap": "var(--tema-espaciado-8, 8px)",
         "width": "100%",
         "min_width": "0",
-        "min_height": "2.75rem",
-        "padding": "0.6rem 0.8rem",
+        "min_height": "var(--tema-altura-control-escritorio, 36px)",
+        "padding": "var(--tema-espaciado-12, 12px)",
         "border": "1px solid",
-        "border_radius": "8px",
+        "border_radius": "var(--tema-radio-control, 6px)",
         "box_sizing": "border-box",
         "border_color": _elegir(activa, _TEMA_ACENTO, _TEMA_BORDE_FUERTE),
         "background_color": _elegir(
@@ -100,8 +100,8 @@ def tarjeta_kpi(
         ),
         "color": _elegir(activa, _TEMA_ACENTO_FUERTE, _TEMA_TEXTO_PRINCIPAL),
         "font_family": "inherit",
-        "font_size": "0.8125rem",
-        "font_weight": "600",
+        "font_size": "var(--tema-texto-nivel-4, 12px)",
+        "font_weight": "var(--tema-peso-medio, 500)",
         "text_align": "left",
         "cursor": "pointer",
         "overflow_wrap": "anywhere",
@@ -128,7 +128,7 @@ def tarjeta_kpi(
             style={
                 "display": "flex",
                 "align_items": "center",
-                "gap": "0.4rem",
+                "gap": "var(--tema-espaciado-8, 8px)",
                 "flex": "1 1 auto",
                 "min_width": "0",
             },
@@ -137,8 +137,8 @@ def tarjeta_kpi(
             _conteo_legible(conteo),
             style={
                 "flex_shrink": 0,
-                "font_size": "1.0625rem",
-                "font_weight": "700",
+                "font_size": "var(--tema-texto-nivel-2, 20px)",
+                "font_weight": "var(--tema-peso-semi, 600)",
                 "font_variant_numeric": "tabular-nums",
                 "line_height": "1.1",
             },

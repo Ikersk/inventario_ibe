@@ -17,7 +17,7 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parents[1]
 ARCHIVO_ESTADO = RAIZ / "inventario_ibe" / "estado.py"
 ARCHIVO_LAYOUT = RAIZ / "inventario_ibe" / "components" / "layout.py"
-ARCHIVO_SELECTOR = RAIZ / "inventario_ibe" / "components" / "selector_responsable.py"
+ARCHIVO_PERFIL = RAIZ / "inventario_ibe" / "components" / "perfil_responsable.py"
 ARCHIVO_PAGINA = RAIZ / "inventario_ibe" / "paginas" / "consulta.py"
 
 _SCRIPT = r"""
@@ -47,10 +47,17 @@ assert s.responsables == []
 assert s.responsable_activo is None
 assert s.responsable_entrada == ""
 assert s.responsable_error is None
+assert s.popover_responsable_abierto is False
 assert s.puede_escribir is False
 assert "responsable" in s.mensaje_sin_responsable.lower()
 assert s.exigir_responsable_activo() is None
 assert "responsable" in (s.responsable_error or "").lower()
+# Al exigir responsable sin ninguno activo, el aviso abre el popover (RF-18, RF-20).
+assert s.popover_responsable_abierto is True
+s.cerrar_popover_responsable()
+assert s.popover_responsable_abierto is False
+s.abrir_popover_responsable()
+assert s.popover_responsable_abierto is True
 
 # Alta válida: normaliza espacios, persiste, queda seleccionada y se recuerda.
 s.responsable_entrada = "  Ana   Pérez  "
@@ -60,6 +67,7 @@ assert s.responsables == ["Ana Pérez"]
 assert s.responsable_recordado == "Ana Pérez"
 assert s.responsable_entrada == ""
 assert s.responsable_error is None
+assert s.popover_responsable_abierto is False
 assert s.puede_escribir is True
 assert s.mensaje_sin_responsable == ""
 assert s.exigir_responsable_activo() == "Ana Pérez"
@@ -75,12 +83,15 @@ s.agregar_responsable()
 assert s.responsable_activo == "Beto"
 assert s.responsables == ["Ana Pérez", "Beto"]
 
-# Alta inválida (vacío): mensaje en español sin modificar lista ni selección.
+# Alta inválida (vacío): mensaje en español sin modificar lista ni selección
+# y el popover permanece abierto junto al campo (RF-18).
+s.abrir_popover_responsable()
 s.responsable_entrada = "   "
 s.agregar_responsable()
 assert "vacío" in (s.responsable_error or "").lower()
 assert s.responsable_activo == "Beto"
 assert s.responsables == ["Ana Pérez", "Beto"]
+assert s.popover_responsable_abierto is True
 
 # Alta inválida (más de 60 caracteres): sin cambios.
 s.responsable_entrada = "a" * 61
@@ -120,6 +131,7 @@ assert s.responsable_activo is None
 assert s.responsable_recordado == ""
 assert s.puede_escribir is False
 assert s.responsable_error is None
+assert s.popover_responsable_abierto is False
 
 # Restauración al recargar: nombre recordado que existe en la tabla.
 r = nuevo_estado()
@@ -150,6 +162,102 @@ y.restaurar_responsable()
 assert y.responsable_activo == "Beto"
 assert y.responsable_recordado == "Beto"
 assert y.responsable_error is None
+
+# Abrir/cerrar/elegir del popover: la selección inválida lo mantiene abierto
+# y la elección válida lo cierra (RF-17, RF-18).
+s.abrir_popover_responsable()
+assert s.popover_responsable_abierto is True
+s.seleccionar_responsable("Nadie")
+assert s.responsable_error is not None
+assert s.popover_responsable_abierto is True
+s.elegir_responsable("Beto")
+assert s.responsable_activo == "Beto"
+assert s.responsable_error is None
+assert s.popover_responsable_abierto is False
+s.abrir_popover_responsable()
+assert s.popover_responsable_abierto is True
+assert s.popover_responsable_instancia == "sidebar"
+s.cerrar_popover_responsable()
+assert s.popover_responsable_abierto is False
+
+# En móvil (ancho <= 768) el popover vive en el drawer y el aviso abre el cajón.
+m = nuevo_estado()
+m.ancho_ventana = 375
+assert m.es_movil is True
+m.abrir_popover_responsable()
+assert m.popover_responsable_abierto is True
+assert m.popover_responsable_instancia == "drawer"
+m.cerrar_popover_responsable()
+m.exigir_responsable_activo()
+assert m.popover_responsable_abierto is True
+assert m.popover_responsable_instancia == "drawer"
+assert m.drawer_abierto is True
+m.ancho_ventana = 1280
+assert m.es_movil is False
+
+# Bloqueo de escrituras desde la ficha abierta: sin modal anidado ni cajón.
+from inventario_ibe.estado import MENSAJE_SELECCIONAR_RESPONSABLE
+
+for es_movil in (True, False):
+    b = nuevo_estado()
+    b.ancho_ventana = 375 if es_movil else 1280
+    b.responsable_activo = None
+    b.responsable_recordado = ""
+    b.drawer_abierto = False
+    b.popover_responsable_abierto = False
+    b.formulario_abierto = False
+
+    def abrir_ficha_detalle():
+        b.ficha_abierta = True
+        b.ficha_modo = "detalle"
+        b.ficha_id = 1
+        b.ficha_origen = "reactivos"
+        b.aviso_responsable_modal = None
+        b.responsable_error = None
+        b.drawer_abierto = False
+        b.popover_responsable_abierto = False
+
+    abrir_ficha_detalle()
+    b.abrir_formulario_editar_ficha()
+    assert not (b.ficha_abierta and b.drawer_abierto)
+    assert b.ficha_abierta is True
+    assert b.drawer_abierto is False
+    assert b.popover_responsable_abierto is False
+    assert b.aviso_responsable_modal == MENSAJE_SELECCIONAR_RESPONSABLE
+    assert b.responsable_error == MENSAJE_SELECCIONAR_RESPONSABLE
+
+    abrir_ficha_detalle()
+    b.descuento_abierto = False
+    b.abrir_descuento_ficha()
+    assert not (b.ficha_abierta and b.drawer_abierto)
+    assert b.ficha_abierta is True
+    assert b.descuento_abierto is False
+    assert b.drawer_abierto is False
+    assert b.popover_responsable_abierto is False
+    assert b.aviso_responsable_modal == MENSAJE_SELECCIONAR_RESPONSABLE
+
+    abrir_ficha_detalle()
+    b.eliminacion_abierto = False
+    b.pedir_eliminacion_ficha()
+    assert not (b.ficha_abierta and b.drawer_abierto)
+    assert b.ficha_abierta is True
+    assert b.eliminacion_abierto is False
+    assert b.drawer_abierto is False
+    assert b.popover_responsable_abierto is False
+    assert b.aviso_responsable_modal == MENSAJE_SELECCIONAR_RESPONSABLE
+
+    # Cerrar la ficha limpia el aviso; desde la vista principal se conserva
+    # el flujo normal de bloqueo con cajón/popover.
+    b.cancelar_accion()
+    assert b.ficha_abierta is False
+    assert b.aviso_responsable_modal is None
+    b.abrir_formulario_nuevo("reactivos")
+    assert b.ficha_abierta is False
+    assert b.formulario_abierto is False
+    assert b.popover_responsable_abierto is True
+    assert b.aviso_responsable_modal is None
+    assert b.drawer_abierto is es_movil
+    assert b.popover_responsable_instancia == ("drawer" if es_movil else "sidebar")
 
 print("gestion-responsable-ok")
 """
@@ -1454,16 +1562,27 @@ def test_estado_define_campos_eventos_y_guard_de_responsable() -> None:
         "responsable_entrada",
         "responsable_error",
         "responsable_recordado",
+        "popover_responsable_abierto",
+        "popover_responsable_instancia",
+        "aviso_responsable_modal",
+        "ancho_ventana",
     } <= campos
     metodos = _metodos(clase)
     assert {
         "seleccionar_responsable",
+        "elegir_responsable",
         "agregar_responsable",
         "restaurar_responsable",
         "cambiar_responsable_entrada",
+        "abrir_popover_responsable",
+        "cerrar_popover_responsable",
         "puede_escribir",
         "mensaje_sin_responsable",
         "exigir_responsable_activo",
+        "actualizar_ancho_ventana",
+        "inicializar_ancho_ventana",
+        "es_movil",
+        "_hay_dialogo_modal_abierto",
     } <= metodos
 
     fuente = ARCHIVO_ESTADO.read_text(encoding="utf-8")
@@ -1474,14 +1593,14 @@ def test_estado_define_campos_eventos_y_guard_de_responsable() -> None:
 
 def test_layout_integra_selector_responsable_en_sidebar_y_drawer() -> None:
     fuente = ARCHIVO_LAYOUT.read_text(encoding="utf-8")
-    assert "selector_responsable" in fuente
+    assert "perfil_responsable" in fuente
+    assert "selector_responsable" not in fuente
     assert "responsable-sidebar" in fuente
     assert "responsable-drawer" in fuente
-    # En móvil el selector vive en el drawer; el mensaje de bloqueo por RF-4
-    # también debe ser visible fuera del drawer (aviso global de la estructura).
-    assert "layout-aviso-responsable" in fuente
-    assert 'role="alert"' in fuente
-    assert '"padding": "0 0 4rem"' in fuente
+    # D6: el aviso global fijo se retira; el error se muestra en el popover.
+    assert "layout-aviso-responsable" not in fuente
+    assert "perfil_responsable" in fuente
+    assert '"padding": "0 0 var(--tema-espaciado-32, 32px)"' in fuente
     arbol = _ast_archivo(ARCHIVO_LAYOUT)
 
     def llamadas(fnombre: str) -> list[str]:
@@ -1496,18 +1615,22 @@ def test_layout_integra_selector_responsable_en_sidebar_y_drawer() -> None:
                 ]
         raise AssertionError(f"No se encontró {fnombre}")
 
-    assert "selector_responsable" in llamadas("barra_lateral")
-    assert "selector_responsable" in llamadas("drawer_movil")
+    assert "perfil_responsable" in llamadas("barra_lateral")
+    assert "perfil_responsable" in llamadas("drawer_movil")
 
 
 def test_pagina_consulta_pasa_responsable_al_layout() -> None:
     fuente = ARCHIVO_PAGINA.read_text(encoding="utf-8")
     for nombre in (
         "EstadoConsulta.responsables",
-        "EstadoConsulta.responsable_valor",
+        "EstadoConsulta.responsable_activo",
         "EstadoConsulta.responsable_entrada",
         "EstadoConsulta.responsable_error",
-        "EstadoConsulta.seleccionar_responsable",
+        "EstadoConsulta.popover_responsable_abierto",
+        "EstadoConsulta.popover_responsable_instancia",
+        "EstadoConsulta.elegir_responsable",
+        "EstadoConsulta.abrir_popover_responsable",
+        "EstadoConsulta.cerrar_popover_responsable",
         "EstadoConsulta.cambiar_responsable_entrada",
         "EstadoConsulta.agregar_responsable",
     ):
@@ -1515,34 +1638,50 @@ def test_pagina_consulta_pasa_responsable_al_layout() -> None:
 
 
 def test_selector_responsable_es_accesible_tokenizado_y_usable_en_movil() -> None:
-    assert ARCHIVO_SELECTOR.is_file()
-    fuente = ARCHIVO_SELECTOR.read_text(encoding="utf-8")
+    assert ARCHIVO_PERFIL.is_file()
+    fuente = ARCHIVO_PERFIL.read_text(encoding="utf-8")
     for fragmento in (
         "var(--tema-",
         'role="alert"',
         "Responsable activo",
         "Agregar",
-        "2.75rem",
         "Sin responsable",
         "aria-label",
+        "aria-expanded",
+        "aria-selected",
         "focus-visible",
-        "selector-responsable-content",
+        "perfil-responsable-popover",
+        "side=\"top\"",
+        "align=\"start\"",
+        "rx.popover.root",
+        "text-overflow: ellipsis",
+        "overflow-y: auto",
         "z-index: 60",
+        "min(18rem, calc(100vw - 1.5rem))",
     ):
-        assert fragmento in fuente, f"Falta {fragmento!r} en selector_responsable.py"
+        assert fragmento in fuente, f"Falta {fragmento!r} en perfil_responsable.py"
     assert "selector-responsable-estado" not in fuente
     assert "TEXTO_SIN_SELECCION" not in fuente
-    # El componente es aislado: no importa estado, modelos ni datos del inventario.
-    arbol = _ast_archivo(ARCHIVO_SELECTOR)
+    assert "selector_responsable" not in fuente
+    # El componente de aplicación no importa estado, modelos ni datos del inventario.
+    arbol = _ast_archivo(ARCHIVO_PERFIL)
+    prohibidos = (
+        "inventario_ibe.estado",
+        "inventario_ibe.models",
+        "inventario_ibe.db",
+        "inventario_ibe.consulta",
+        "inventario_ibe.gestion",
+        "inventario_ibe.paginas",
+    )
     for nodo in ast.walk(arbol):
         if isinstance(nodo, ast.ImportFrom) and nodo.module:
-            assert not nodo.module.startswith("inventario_ibe"), (
-                f"selector_responsable.py no debe importar {nodo.module}"
+            assert not nodo.module.startswith(prohibidos), (
+                f"perfil_responsable.py no debe importar {nodo.module}"
             )
         elif isinstance(nodo, ast.Import):
             for alias in nodo.names:
-                assert not alias.name.startswith("inventario_ibe"), (
-                    f"selector_responsable.py no debe importar {alias.name}"
+                assert not alias.name.startswith(prohibidos), (
+                    f"perfil_responsable.py no debe importar {alias.name}"
                 )
 
 
@@ -1658,6 +1797,7 @@ def test_componente_historial_es_aislado_tokenizado_y_solo_lectura() -> None:
         "aria-label",
         "focus-visible",
         "2.75rem",
+        "var(--tema-altura-control-escritorio, 36px)",
         "Anterior",
         "Siguiente",
         "No hay movimientos",
@@ -1781,6 +1921,7 @@ def test_componente_formulario_y_ficha_tienen_campos_acciones_y_tokens() -> None
         "role=\"alert\"",
         "var(--tema-",
         "2.75rem",
+        "var(--tema-altura-control-escritorio, 36px)",
         "focus-visible",
         "formulario_reactivo",
         "formulario_biblioteca",
@@ -1877,6 +2018,7 @@ def test_dialogo_confirmacion_y_ficha_tienen_accion_eliminar() -> None:
         "var(--tema-",
         "focus-visible",
         "2.75rem",
+        "var(--tema-altura-control-escritorio, 36px)",
         'role="alert"',
         "on_open_change",
     ):
@@ -1958,6 +2100,7 @@ def test_componente_descuento_y_fichas_solo_reactivo_tienen_boton() -> None:
         "role=\"alert\"",
         "var(--tema-",
         "2.75rem",
+        "var(--tema-altura-control-escritorio, 36px)",
         "focus-visible",
     ):
         assert fragmento in fuente, f"Falta {fragmento!r} en descuento.py"
@@ -2305,6 +2448,7 @@ def test_estado_y_paginas_integran_importacion() -> None:
         'role="alert"',
         "var(--tema-",
         "2.75rem",
+        "var(--tema-altura-control-escritorio, 36px)",
         "focus-visible",
         "importacion_avisos_texto",
         "importacion_duplicados_texto",
@@ -2543,3 +2687,22 @@ def test_estado_y_paginas_integran_exportacion_y_descarga() -> None:
     )
     assert "api_transformer" in app
     assert "/exportaciones/" in app
+
+
+def test_layout_una_sola_instancia_de_popover_por_viewport() -> None:
+    fuente = ARCHIVO_LAYOUT.read_text(encoding="utf-8")
+    for fragmento in (
+        "def _abierto_para_instancia(",
+        '"sidebar"',
+        '"drawer"',
+        "responsable_instancia",
+    ):
+        assert fragmento in fuente, f"Falta {fragmento!r} en layout.py"
+    assert "rx.window_event_listener" in ARCHIVO_PAGINA.read_text(encoding="utf-8")
+    assert "inicializar_ancho_ventana" in ARCHIVO_PAGINA.read_text(encoding="utf-8")
+    assert "actualizar_ancho_ventana" in ARCHIVO_PAGINA.read_text(encoding="utf-8")
+    drawer = fuente.split("def drawer_movil(", 1)[1].split("def estructura_consulta(", 1)[0]
+    assert '"margin_top": "auto"' in drawer
+    assert '"height": "100%"' in drawer
+    assert "dismissible=dismissible" in drawer
+    assert "rx.cond(abierto_drawer, False, True)" in drawer

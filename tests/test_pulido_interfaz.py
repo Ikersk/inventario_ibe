@@ -94,11 +94,16 @@ def test_ficha_detalle_usa_secciones_y_alerta_en_stock_y_ubicacion() -> None:
         "aria-label",
         "rx.dialog.root",
         "rx.dialog.content",
+        "ficha-resumen",
+        "ficha-cuadricula",
+        "resumen",
+        'grid_template_columns": "repeat(2, minmax(0, 1fr))"',
+        "border_bottom",
     ):
         assert fragmento in fuente, f"Falta {fragmento!r} en ficha_detalle.py"
     assert "rx.dialog.description" not in fuente
     assert "descripcion" not in fuente
-    assert fuente.count("alerta_stock(") == 1
+    assert fuente.count("alerta_stock(") == 2
     assert "--tema-acento" not in fuente
     assert "--tema-alerta-rojo" not in fuente
 
@@ -153,9 +158,12 @@ def test_ficha_detalle_titulo_accesible_dinamico_y_modos() -> None:
 
 
 def test_selector_tema_peso_fijo_sin_cambio_al_activarse() -> None:
-    fuente = (COMPONENTES / "selector_tema.py").read_text(encoding="utf-8")
-    assert '"font_weight": "600"' in fuente
-    assert '_elegir(activa, "700", "600")' not in fuente
+    fuente = (COMPONENTES / "boton_tema.py").read_text(encoding="utf-8")
+    assert '"font_weight": "var(--tema-peso-medio, 500)"' in fuente
+    assert "set_color_mode" in fuente
+    assert "rx.icon(" in fuente
+    assert "prefers-reduced-motion" in fuente
+    assert "selector_tema" not in fuente
 
 
 def test_reserva_sin_dato_fuera_de_ficha() -> None:
@@ -192,6 +200,7 @@ def test_dialogo_confirmacion_eliminar_primario_con_peligro() -> None:
         'role="alert"',
         "on_open_change",
         "2.75rem",
+        "var(--tema-altura-control-escritorio, 36px)",
         "focus-visible",
         "var(--tema-",
     ):
@@ -200,7 +209,7 @@ def test_dialogo_confirmacion_eliminar_primario_con_peligro() -> None:
     accion = fuente.split("rx.alert_dialog.action(", 1)[1]
     assert '"background_color": _VAR_ERROR_BORDE' in accion
     assert '"color": _VAR_TEXTO_SOBRE_ACENTO' in accion
-    assert '"font_weight": "700"' in accion
+    assert '"font_weight": "var(--tema-peso-medio, 500)"' in accion
     for modulo in _modulos_importados(ARCHIVO_DIALOGO):
         assert not modulo.startswith("inventario_ibe"), (
             f"dialogo_confirmacion.py debe seguir aislado; importa {modulo}"
@@ -282,6 +291,7 @@ def test_descuento_cuerpo_sin_raiz_aplicar_primario_y_cancelar_secundario() -> N
     assert "cancelar_accion" in fuente
     assert "var(--tema-" in fuente
     assert "2.75rem" in fuente
+    assert "var(--tema-altura-control-escritorio, 36px)" in fuente
     assert 'role="alert"' in fuente
     assert "Disponible" in fuente
     assert "Unidad" in fuente
@@ -554,7 +564,8 @@ def test_kpi_superficie_tarjeta_icono_y_activa_sin_cambio_de_peso() -> None:
         "rx.icon(",
         "aria-hidden",
         '"font_variant_numeric": "tabular-nums"',
-        '"font_weight": "600"',
+        '"font_weight": "var(--tema-peso-semi, 600)"',
+        'var(--tema-texto-nivel-2, 20px)',
         "_TEMA_BORDE_FUERTE",
         "_TEMA_ACENTO_SUAVE",
         "border_left" not in fuente,
@@ -619,32 +630,41 @@ def test_botones_limpiar_y_reintentar_secundarios() -> None:
 
 
 def test_selector_responsable_sin_estado_duplicado_y_agregar_apilado() -> None:
-    fuente = (COMPONENTES / "selector_responsable.py").read_text(encoding="utf-8")
+    fuente = (COMPONENTES / "perfil_responsable.py").read_text(encoding="utf-8")
     for fragmento in (
         "Nombre del responsable",
         "Agregar",
-        '"flex_direction": "column"',
-        '"width": "100%"',
-        '"background_color": _VAR_SUPERFICIE',
-        '"border": f"1px solid {_VAR_BORDE_FUERTE}"',
-        "selector-responsable-boton",
-        "selector-responsable-entrada",
+        "perfil-responsable-alta",
+        "perfil-responsable-boton",
+        "perfil-responsable-entrada",
+        "perfil-responsable-opciones",
+        "perfil-responsable-divisor",
         "aria-label",
+        "rx.popover.root",
+        "rx.popover.content",
+        'side="top"',
+        'align="start"',
     ):
-        assert fragmento in fuente, f"Falta {fragmento!r} en selector_responsable.py"
+        assert fragmento in fuente, f"Falta {fragmento!r} en perfil_responsable.py"
     for prohibido in (
         "selector-responsable-estado",
         "texto_estado",
         "TEXTO_SIN_SELECCION",
         "Sin responsable seleccionado",
+        "selector_responsable",
     ):
         assert prohibido not in fuente, (
-            f"No debe quedar {prohibido!r} en selector_responsable.py"
+            f"No debe quedar {prohibido!r} en perfil_responsable.py"
         )
-    # El botón «Agregar» es secundario (sin relleno de acento).
-    boton = fuente.split("texto_agregar", 1)[1]
+    # El alta es una fila compacta (campo flexible + botón secundario sin acento).
+    alta = fuente.split("perfil-responsable-alta", 1)[1]
+    assert '"flex_direction": "row"' in alta or "flex-direction: row" in alta
+    boton = fuente.split("perfil-responsable-boton", 1)[1].split(
+        "perfil-responsable-error", 1
+    )[0]
     assert "_VAR_ACENTO" not in boton
     assert "_VAR_TEXTO_SOBRE_ACENTO" not in boton
+    assert "background_color" in boton or "background-color" in boton
 
 
 def test_grupo_interruptores_en_filtros_y_reactivos() -> None:
@@ -658,11 +678,11 @@ def test_grupo_interruptores_en_filtros_y_reactivos() -> None:
         "aria-label",
         "flex-wrap: wrap",
         "flex: 0 0 auto",
-        "gap: 0.5rem",
+        "gap: var(--tema-espaciado-8, 8px)",
         "align-items: center",
         "justify-content: flex-start",
         "flex_direction\": \"row\"",
-        '"gap": "0.5rem"',
+        '"gap": "var(--tema-espaciado-8, 8px)"',
         '"justify_content": "flex-start"',
         "min-width: 0",
         "@media (max-width: 768px)",

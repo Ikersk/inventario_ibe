@@ -17,6 +17,7 @@ from inventario_ibe.consulta.formato import (
     formatear_zona_ubicacion,
     numero_a_texto,
     recortar_peligro_especifico,
+    resumen_rapido_ficha,
     resumen_rango,
     secciones_detalle_biblioteca,
     secciones_detalle_reactivo,
@@ -164,11 +165,11 @@ def test_formatear_concentracion_respeta_texto_ausente_personalizado() -> None:
         ("", "—"),
         ("   ", "—"),
         ("OX", "OX"),
-        ("abcd", "abcd"),
-        ("abcde", "abcd…"),
-        ("Corrosivo", "Corr…"),
-        ("  Corrosivo  ", "Corr…"),
-        ("Ácido", "Ácid…"),
+        ("abcd", "ab"),
+        ("abcde", "ab"),
+        ("Corrosivo", "Co"),
+        ("  Corrosivo  ", "Co"),
+        ("Ácido", "Ác"),
     ],
 )
 def test_recortar_peligro_especifico(texto: str | None, esperado: str) -> None:
@@ -176,8 +177,9 @@ def test_recortar_peligro_especifico(texto: str | None, esperado: str) -> None:
 
 
 def test_recortar_peligro_especifico_cuatro_caracteres_no_recorta() -> None:
-    assert recortar_peligro_especifico("ABCD") == "ABCD"
-    assert recortar_peligro_especifico("ABCDE") == "ABCD…"
+    assert recortar_peligro_especifico("AB") == "AB"
+    assert recortar_peligro_especifico("ABCD") == "AB"
+    assert "…" not in recortar_peligro_especifico("ABCDE")
 
 
 @pytest.mark.parametrize(
@@ -188,32 +190,30 @@ def test_recortar_peligro_especifico_cuatro_caracteres_no_recorta() -> None:
             None,
             0,
             "Corrosivo",
-            "Salud: 3; Inflamabilidad: sin dato; Reactividad: 0; "
-            "Peligro específico: Corrosivo",
+            "Salud: 3 · Inflamabilidad: sin dato · Reactividad: 0 · "
+            "Específico: Corrosivo",
         ),
         (
             0,
             0,
             0,
             None,
-            "Salud: 0; Inflamabilidad: 0; Reactividad: 0; "
-            "Peligro específico: sin dato",
+            "Salud: 0 · Inflamabilidad: 0 · Reactividad: 0",
         ),
         (
             None,
             None,
             None,
             "",
-            "Salud: sin dato; Inflamabilidad: sin dato; Reactividad: sin dato; "
-            "Peligro específico: sin dato",
+            "Salud: sin dato · Inflamabilidad: sin dato · Reactividad: sin dato",
         ),
         (
             4,
             2,
             1,
             "Texto completo muy largo",
-            "Salud: 4; Inflamabilidad: 2; Reactividad: 1; "
-            "Peligro específico: Texto completo muy largo",
+            "Salud: 4 · Inflamabilidad: 2 · Reactividad: 1 · "
+            "Específico: Texto completo muy largo",
         ),
     ],
 )
@@ -538,6 +538,106 @@ def test_secciones_detalle_biblioteca_una_sola_seccion_identificacion() -> None:
     assert ausentes[0]["titulo"] == "Identificación"
     assert len(ausentes[0]["bloques"]) == 5
     assert all(valor == "Sin dato" for _, valor in ausentes[0]["bloques"])
+
+
+def test_resumen_rapido_ficha_reactivo_completo() -> None:
+    registro = {
+        "nombre": "Ácido clorhídrico",
+        "formula": "HCl",
+        "cantidad": 5.0,
+        "unidad": "ml",
+        "nro_envases": 2,
+        "stock_minimo": 10.0,
+        "nfpa_salud": 3,
+        "nfpa_inflamabilidad": 0,
+        "nfpa_reactividad": 1,
+        "nfpa_especifico": "Corrosivo",
+    }
+    assert resumen_rapido_ficha(registro, "reactivos") == [
+        {
+            "etiqueta": "Nombre",
+            "valor": "Ácido clorhídrico",
+            "mono": False,
+            "tabular": False,
+            "alerta": None,
+        },
+        {
+            "etiqueta": "Fórmula",
+            "valor": "HCl",
+            "mono": True,
+            "tabular": False,
+            "alerta": None,
+        },
+        {
+            "etiqueta": "Stock",
+            "valor": "5 ml · 2 envases",
+            "mono": False,
+            "tabular": True,
+            "alerta": "stock_bajo",
+        },
+    ]
+
+
+def test_resumen_rapido_ficha_reactivo_sin_formula_ni_nfpa() -> None:
+    registro = {
+        "nombre": "Agua destilada",
+        "formula": "   ",
+        "cantidad": 0.0,
+        "unidad": "ml",
+        "nro_envases": None,
+        "stock_minimo": None,
+    }
+    resumen = resumen_rapido_ficha(registro, "reactivos")
+    assert [item["etiqueta"] for item in resumen] == ["Nombre", "Stock"]
+    assert resumen[0]["valor"] == "Agua destilada"
+    assert resumen[1]["valor"] == "0 ml"
+    assert resumen[1]["tabular"] is True
+    assert resumen[1]["alerta"] == "agotado"
+    assert all("NFPA" not in item["etiqueta"] for item in resumen)
+
+
+def test_resumen_rapido_ficha_bibliografico_degrada_con_elegancia() -> None:
+    assert resumen_rapido_ficha(
+        {
+            "titulo": "Biología molecular",
+            "autor": "Alberts",
+            "categoria": "Biología celular",
+            "codigo": "BC-01",
+        },
+        "biblioteca",
+    ) == [
+        {
+            "etiqueta": "Título",
+            "valor": "Biología molecular",
+            "mono": False,
+            "tabular": False,
+            "alerta": None,
+        },
+        {
+            "etiqueta": "Autor",
+            "valor": "Alberts",
+            "mono": False,
+            "tabular": False,
+            "alerta": None,
+        },
+    ]
+
+    sin_autor = resumen_rapido_ficha(
+        {"titulo": "Revista", "autor": "", "categoria": "Química"},
+        "biblioteca",
+    )
+    assert [item["etiqueta"] for item in sin_autor] == ["Título", "Categoría"]
+    assert sin_autor[1]["valor"] == "Química"
+
+    solo_titulo = resumen_rapido_ficha(
+        {"titulo": "Sin datos secundarios", "autor": None, "categoria": "  "},
+        "biblioteca",
+    )
+    assert [item["etiqueta"] for item in solo_titulo] == ["Título"]
+    for item in sin_autor + solo_titulo:
+        assert item["mono"] is False
+        assert item["tabular"] is False
+        assert item["alerta"] is None
 
 
 @pytest.mark.parametrize(

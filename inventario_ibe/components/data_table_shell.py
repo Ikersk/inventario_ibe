@@ -25,23 +25,23 @@ AUSENTE = "—"
 RESUMEN_VACIO = "0 resultados"
 MENSAJE_VACIO_POR_DEFECTO = "No hay resultados para mostrar."
 
-_FUENTE_MONOESPACIADA = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+_FUENTE_MONOESPACIADA = "var(--tema-fuente-mono, \"JetBrains Mono\", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace)"
 
 # Tokens de la paleta de tema con reserva clara; el componente no conoce `tema` (RF-22).
-_TEMA_SUPERFICIE = "var(--tema-superficie, #FFFFFF)"
-_TEMA_SUPERFICIE_ALTERNA = "var(--tema-superficie-alterna, #F9FAFB)"
-_TEMA_SUPERFICIE_HOVER = "var(--tema-superficie-hover, #EFF6FF)"
-_TEMA_TEXTO_PRINCIPAL = "var(--tema-texto-principal, #111827)"
-_TEMA_TEXTO_SECUNDARIO = "var(--tema-texto-secundario, #4B5563)"
-_TEMA_BORDE = "var(--tema-borde, #D1D5DB)"
-_TEMA_BORDE_FUERTE = "var(--tema-borde-fuerte, #6B7280)"
-_TEMA_ANILLO_FOCO = "var(--tema-anillo-foco, #1D4ED8)"
-_TEMA_ESTADO_VACIO_FONDO = "var(--tema-estado-vacio-fondo, #F9FAFB)"
-_TEMA_ESTADO_VACIO_BORDE = "var(--tema-estado-vacio-borde, #6B7280)"
-_TEMA_ESTADO_VACIO_TEXTO = "var(--tema-estado-vacio-texto, #111827)"
-_TEMA_DESHABILITADO_FONDO = "var(--tema-deshabilitado-fondo, #F3F4F6)"
-_TEMA_DESHABILITADO_TEXTO = "var(--tema-deshabilitado-texto, #9CA3AF)"
-_TEMA_DESHABILITADO_BORDE = "var(--tema-deshabilitado-borde, #D1D5DB)"
+_TEMA_SUPERFICIE = "var(--tema-superficie, #F8FAFC)"
+_TEMA_SUPERFICIE_ALTERNA = "var(--tema-superficie-alterna, #EEF2F6)"
+_TEMA_SUPERFICIE_HOVER = "var(--tema-superficie-hover, #E2E8F0)"
+_TEMA_TEXTO_PRINCIPAL = "var(--tema-texto-principal, #0F172A)"
+_TEMA_TEXTO_SECUNDARIO = "var(--tema-texto-secundario, #475569)"
+_TEMA_BORDE = "var(--tema-borde, #7C8AA0)"
+_TEMA_BORDE_FUERTE = "var(--tema-borde-fuerte, #56657A)"
+_TEMA_ANILLO_FOCO = "var(--tema-anillo-foco, #1D4E89)"
+_TEMA_ESTADO_VACIO_FONDO = "var(--tema-estado-vacio-fondo, #EEF2F6)"
+_TEMA_ESTADO_VACIO_BORDE = "var(--tema-estado-vacio-borde, #56657A)"
+_TEMA_ESTADO_VACIO_TEXTO = "var(--tema-estado-vacio-texto, #0F172A)"
+_TEMA_DESHABILITADO_FONDO = "var(--tema-deshabilitado-fondo, #E2E8F0)"
+_TEMA_DESHABILITADO_TEXTO = "var(--tema-deshabilitado-texto, #64748B)"
+_TEMA_DESHABILITADO_BORDE = "var(--tema-deshabilitado-borde, #7C8AA0)"
 
 _JS_ACTIVAR_FILA = (
     "(event) => {"
@@ -54,10 +54,10 @@ _JS_ACTIVAR_FILA = (
 
 _ESTILOS_TABLA = """
 .rx-dt-panel {
-  background-color: var(--tema-superficie, #FFFFFF);
-  border: 1px solid var(--tema-borde, #D1D5DB);
-  border-radius: 10px;
-  padding: 0.5rem;
+  background-color: var(--tema-superficie, #F8FAFC);
+  border: 1px solid var(--tema-borde, #7C8AA0);
+  border-radius: var(--tema-radio-control, 6px);
+  padding: var(--tema-espaciado-12, 12px);
   box-sizing: border-box;
 }
 .rx-dt-tabla {
@@ -84,13 +84,13 @@ _ESTILOS_TABLA = """
   cursor: pointer;
 }
 .rx-dt-fila-interactiva:hover {
-  background-color: var(--tema-superficie-hover, #EFF6FF) !important;
+  background-color: var(--tema-superficie-hover, #E2E8F0) !important;
 }
 .rx-dt-fila-interactiva:hover td {
   background-color: transparent;
 }
 .rx-dt-fila-interactiva:focus-visible {
-  outline: 2px solid var(--tema-anillo-foco, #1D4ED8);
+  outline: 2px solid var(--tema-anillo-foco, #1D4E89);
   outline-offset: -2px;
 }
 .rx-dt-boton:disabled {
@@ -98,7 +98,7 @@ _ESTILOS_TABLA = """
   cursor: not-allowed;
 }
 .rx-dt-boton:focus-visible {
-  outline: 2px solid var(--tema-anillo-foco, #1D4ED8);
+  outline: 2px solid var(--tema-anillo-foco, #1D4E89);
   outline-offset: 2px;
 }
 @media (max-width: 768px) {
@@ -107,6 +107,9 @@ _ESTILOS_TABLA = """
   }
   .rx-dt-pista {
     display: table-cell !important;
+  }
+  .rx-dt-boton {
+    min-height: var(--tema-altura-control-movil, 44px) !important;
   }
 }
 """
@@ -157,8 +160,7 @@ def _texto_celda(valor: Any) -> Any:
     if _es_componente(valor):
         return valor
     if _es_var(valor):
-        texto = rx.Var(_js_expr=f"String({str(valor)})", _var_type=str).to(str)
-        limpio = texto.strip()
+        limpio = rx.cond(valor.is_none(), "", valor.to_string().strip('"'))
         ausente = rx.cond(valor.is_none(), True, limpio.length() == 0)
         return rx.cond(ausente, AUSENTE, limpio)
     if valor is None:
@@ -201,7 +203,7 @@ def _estilo_celda(
     es_principal: bool = False,
 ) -> dict[str, Any]:
     estilo: dict[str, Any] = {
-        "padding": "0.45rem 0.6rem",
+        "padding": "var(--tema-espaciado-8, 8px) var(--tema-espaciado-12, 12px)",
         "text_align": "left",
         "vertical_align": "middle",
         "min_width": columna.ancho_minimo or "0",
@@ -228,8 +230,8 @@ def _estilo_celda(
             {
                 "background_color": _TEMA_SUPERFICIE_ALTERNA,
                 "color": _TEMA_TEXTO_SECUNDARIO,
-                "font_size": "0.75rem",
-                "font_weight": "600",
+                "font_size": "var(--tema-texto-nivel-4, 12px)",
+                "font_weight": "var(--tema-peso-medio, 500)",
                 "text_transform": "none",
                 "border_bottom": f"1px solid {_TEMA_BORDE}",
             }
@@ -238,11 +240,16 @@ def _estilo_celda(
         estilo.update(
             {
                 "color": _TEMA_TEXTO_PRINCIPAL,
-                "font_size": "0.8125rem",
+                "font_size": "var(--tema-texto-nivel-3, 14px)",
+                "font_weight": (
+                    "var(--tema-peso-medio, 500)"
+                    if columna.principal
+                    else "var(--tema-peso-regular, 400)"
+                ),
                 "border_bottom": f"1px solid {_TEMA_BORDE}",
             }
         )
-    if columna.monoespaciada:
+    if columna.monoespaciada and not cabecera:
         estilo["font_family"] = _FUENTE_MONOESPACIADA
     if columna.tabular:
         estilo["font_variant_numeric"] = "tabular-nums"
@@ -281,8 +288,7 @@ def _nombre_accesible_por_defecto(
     if valor is None or _es_componente(valor):
         return "Abrir detalle del registro"
     if _es_var(valor):
-        texto = rx.Var(_js_expr=f"String({str(valor)})", _var_type=str).to(str)
-        limpio = texto.strip()
+        limpio = rx.cond(valor.is_none(), "", valor.to_string().strip('"'))
         ausente = rx.cond(valor.is_none(), True, limpio.length() == 0)
         return rx.cond(
             ausente,
@@ -374,16 +380,16 @@ def _boton_pagina(
         "disabled": deshabilitado_efectivo,
         "class_name": "rx-dt-boton",
         "style": {
-            "min_height": "2.75rem",
+            "min_height": "var(--tema-altura-control-escritorio, 36px)",
             "min_width": "2.75rem",
-            "padding": "0.45rem 0.8rem",
+            "padding": "var(--tema-espaciado-8, 8px) var(--tema-espaciado-12, 12px)",
             "border": "1px solid",
             "border_color": _elegir(
                 deshabilitado_efectivo,
                 _TEMA_DESHABILITADO_BORDE,
                 _TEMA_BORDE_FUERTE,
             ),
-            "border_radius": "6px",
+            "border_radius": "var(--tema-radio-control, 6px)",
             "background_color": _elegir(
                 deshabilitado_efectivo,
                 _TEMA_DESHABILITADO_FONDO,
@@ -394,8 +400,8 @@ def _boton_pagina(
                 _TEMA_DESHABILITADO_TEXTO,
                 _TEMA_TEXTO_PRINCIPAL,
             ),
-            "font_size": "0.8125rem",
-            "font_weight": "600",
+            "font_size": "var(--tema-texto-nivel-3, 14px)",
+            "font_weight": "var(--tema-peso-medio, 500)",
             "cursor": "pointer",
         },
         "custom_attrs": {"aria-label": etiqueta_accesible},
@@ -414,8 +420,8 @@ def _crear_estado_vacio(
             style={
                 "margin": "0",
                 "color": _TEMA_ESTADO_VACIO_TEXTO,
-                "font_size": "0.875rem",
-                "font_weight": "600",
+                "font_size": "var(--tema-texto-nivel-3, 14px)",
+                "font_weight": "var(--tema-peso-medio, 500)",
             },
         )
     ]
@@ -429,13 +435,13 @@ def _crear_estado_vacio(
             "flex_direction": "column",
             "align_items": "center",
             "justify_content": "center",
-            "gap": "0.75rem",
+            "gap": "var(--tema-espaciado-12, 12px)",
             "width": "100%",
             "min_width": "0",
-            "padding": "1.5rem 1rem",
+            "padding": "var(--tema-espaciado-24, 24px) var(--tema-espaciado-16, 16px)",
             "background_color": _TEMA_ESTADO_VACIO_FONDO,
             "border": f"1px dashed {_TEMA_ESTADO_VACIO_BORDE}",
-            "border_radius": "8px",
+            "border_radius": "var(--tema-radio-control, 6px)",
             "text_align": "center",
         },
     )
@@ -446,7 +452,7 @@ def _celda_pista(cabecera: bool = False) -> rx.Component:
     estilo: dict[str, Any] = {
         "width": "4%",
         "min_width": "2.5rem",
-        "padding": "0.35rem 0.45rem",
+        "padding": "var(--tema-espaciado-8, 8px) var(--tema-espaciado-12, 12px)",
         "text_align": "right",
         "vertical_align": "middle",
         "border_bottom": f"1px solid {_TEMA_BORDE}",
@@ -698,7 +704,7 @@ def data_table_shell(
             style={
                 "margin": "0",
                 "color": _TEMA_TEXTO_SECUNDARIO,
-                "font_size": "0.8125rem",
+                "font_size": "var(--tema-texto-nivel-4, 12px)",
                 "font_variant_numeric": "tabular-nums",
             },
         ),
@@ -708,8 +714,8 @@ def data_table_shell(
                 texto_pagina,
                 style={
                     "color": _TEMA_TEXTO_PRINCIPAL,
-                    "font_size": "0.8125rem",
-                    "font_weight": "600",
+                    "font_size": "var(--tema-texto-nivel-4, 12px)",
+                    "font_weight": "var(--tema-peso-medio, 500)",
                     "font_variant_numeric": "tabular-nums",
                 },
             ),
@@ -717,7 +723,7 @@ def data_table_shell(
             style={
                 "display": "flex",
                 "align_items": "center",
-                "gap": "0.5rem",
+                "gap": "var(--tema-espaciado-8, 8px)",
                 "flex_wrap": "wrap",
             },
         ),
@@ -725,11 +731,11 @@ def data_table_shell(
             "display": "flex",
             "align_items": "center",
             "justify_content": "space-between",
-            "gap": "0.75rem",
+            "gap": "var(--tema-espaciado-12, 12px)",
             "flex_wrap": "wrap",
             "width": "100%",
             "min_width": "0",
-            "margin_top": "0.5rem",
+            "margin_top": "var(--tema-espaciado-8, 8px)",
         },
     )
 
@@ -745,8 +751,8 @@ def data_table_shell(
             "min_width": "0",
             "background_color": _TEMA_SUPERFICIE,
             "border": f"1px solid {_TEMA_BORDE}",
-            "border_radius": "10px",
-            "padding": "0.5rem",
+            "border_radius": "var(--tema-radio-control, 6px)",
+            "padding": "var(--tema-espaciado-12, 12px)",
             "box_sizing": "border-box",
             "overflow_x": "auto",
         },

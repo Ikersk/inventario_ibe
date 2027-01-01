@@ -22,6 +22,10 @@ from inventario_ibe.paginas.reactivos import contenido as contenido_reactivos
 def consulta() -> rx.Component:
     """Componente de la página única de consulta."""
     contenido_seccion = rx.fragment(
+        rx.window_event_listener(
+            on_mount=EstadoConsulta.inicializar_ancho_ventana,
+            on_resize=EstadoConsulta.actualizar_ancho_ventana,
+        ),
         rx.cond(
             EstadoConsulta.seccion_activa == "reactivos",
             contenido_reactivos(),
@@ -53,10 +57,14 @@ def consulta() -> rx.Component:
         on_cerrar_drawer=EstadoConsulta.cerrar_drawer,
         contenido_seccion=contenido_seccion,
         responsables=EstadoConsulta.responsables,
-        responsable_valor=EstadoConsulta.responsable_valor,
+        responsable_nombre=EstadoConsulta.responsable_activo,
         responsable_entrada=EstadoConsulta.responsable_entrada,
         responsable_error=EstadoConsulta.responsable_error,
-        on_seleccionar_responsable=EstadoConsulta.seleccionar_responsable,
+        responsable_abierto=EstadoConsulta.popover_responsable_abierto,
+        responsable_instancia=EstadoConsulta.popover_responsable_instancia,
+        on_abrir_popover_responsable=EstadoConsulta.abrir_popover_responsable,
+        on_cerrar_popover_responsable=EstadoConsulta.cerrar_popover_responsable,
+        on_seleccionar_responsable=EstadoConsulta.elegir_responsable,
         on_cambiar_responsable_entrada=EstadoConsulta.cambiar_responsable_entrada,
         on_agregar_responsable=EstadoConsulta.agregar_responsable,
     )

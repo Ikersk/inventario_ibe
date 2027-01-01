@@ -24,18 +24,18 @@ PLACEHOLDER_ENTRADA = "Escribe el valor nuevo"
 MENSAJE_ERROR_POR_DEFECTO = "El valor no puede estar vacío."
 
 # Variables CSS de la paleta de tema con reserva clara (RNF-4).
-_VAR_SUPERFICIE = "var(--tema-superficie, #FFFFFF)"
-_VAR_TEXTO_PRINCIPAL = "var(--tema-texto-principal, #111827)"
-_VAR_TEXTO_SECUNDARIO = "var(--tema-texto-secundario, #4B5563)"
-_VAR_TEXTO_ATENUADO = "var(--tema-texto-atenuado, #6B7280)"
-_VAR_BORDE_FUERTE = "var(--tema-borde-fuerte, #6B7280)"
-_VAR_ACENTO = "var(--tema-acento, #1D4ED8)"
-_VAR_ACENTO_FUERTE = "var(--tema-acento-fuerte, #1E3A8A)"
-_VAR_ACENTO_SUAVE = "var(--tema-acento-suave, #DBEAFE)"
-_VAR_TEXTO_SOBRE_ACENTO = "var(--tema-texto-sobre-acento, #FFFFFF)"
-_VAR_PORTAL_FONDO = "var(--tema-portal-fondo, #FFFFFF)"
+_VAR_SUPERFICIE = "var(--tema-superficie, #F8FAFC)"
+_VAR_TEXTO_PRINCIPAL = "var(--tema-texto-principal, #0F172A)"
+_VAR_TEXTO_SECUNDARIO = "var(--tema-texto-secundario, #475569)"
+_VAR_TEXTO_ATENUADO = "var(--tema-texto-atenuado, #56657A)"
+_VAR_BORDE_FUERTE = "var(--tema-borde-fuerte, #56657A)"
+_VAR_ACENTO = "var(--tema-acento, #1D4E89)"
+_VAR_ACENTO_FUERTE = "var(--tema-acento-fuerte, #1C4A82)"
+_VAR_ACENTO_SUAVE = "var(--tema-acento-suave, #DDE4ED)"
+_VAR_TEXTO_SOBRE_ACENTO = "var(--tema-texto-sobre-acento, #F8FAFC)"
+_VAR_PORTAL_FONDO = "var(--tema-portal-fondo, #F8FAFC)"
 _VAR_ERROR_TEXTO = "var(--tema-estado-error-texto, #7F1D1D)"
-_VAR_ANILLO_FOCO = "var(--tema-anillo-foco, #1D4ED8)"
+_VAR_ANILLO_FOCO = "var(--tema-anillo-foco, #1D4E89)"
 
 #: Reglas de foco, portal Radix y desplegable inline (RNF-3, RNF-4).
 ESTILOS_EXTENSIBLE_SELECT = """
@@ -43,37 +43,37 @@ ESTILOS_EXTENSIBLE_SELECT = """
 .extensible-select-entrada:focus-visible,
 .extensible-select-boton:focus-visible,
 .extensible-select-resumen:focus-visible {
-  outline: 2px solid var(--tema-anillo-foco, #1D4ED8);
+  outline: 2px solid var(--tema-anillo-foco, #1D4E89);
   outline-offset: 2px;
 }
 .extensible-select-entrada::placeholder,
 .extensible-select-entrada input::placeholder,
 .extensible-select-entrada .rt-TextFieldInput::placeholder {
-  color: var(--tema-texto-atenuado, #6B7280);
+  color: var(--tema-texto-atenuado, #56657A);
   opacity: 1;
 }
 .extensible-select-content {
-  background-color: var(--tema-portal-fondo, #FFFFFF) !important;
-  color: var(--tema-texto-principal, #111827) !important;
-  border: 1px solid var(--tema-borde-fuerte, #6B7280);
-  box-shadow: 0 10px 24px color-mix(in srgb, var(--tema-texto-principal, #111827) 16%, transparent);
+  background-color: var(--tema-portal-fondo, #F8FAFC) !important;
+  color: var(--tema-texto-principal, #0F172A) !important;
+  border: 1px solid var(--tema-borde-fuerte, #56657A);
+  box-shadow: 0 10px 24px color-mix(in srgb, var(--tema-texto-principal, #0F172A) 16%, transparent);
 }
 .extensible-select-content .rt-SelectItem {
-  color: var(--tema-texto-principal, #111827) !important;
+  color: var(--tema-texto-principal, #0F172A) !important;
 }
 .extensible-select-content .rt-SelectItem[data-highlighted] {
-  background-color: var(--tema-acento-suave, #DBEAFE) !important;
-  color: var(--tema-acento-fuerte, #1E3A8A) !important;
+  background-color: var(--tema-acento-suave, #DDE4ED) !important;
+  color: var(--tema-acento-fuerte, #1C4A82) !important;
 }
 .extensible-select-content .rt-SelectItem[data-state="checked"] {
-  color: var(--tema-acento-fuerte, #1E3A8A) !important;
-  font-weight: 600;
+  color: var(--tema-acento-fuerte, #1C4A82) !important;
+  font-weight: var(--tema-peso-medio, 500);
 }
 .extensible-select-content .rt-SelectItemIndicator {
-  color: var(--tema-acento, #1D4ED8) !important;
+  color: var(--tema-acento, #1D4E89) !important;
 }
 .extensible-select-resumen {
-  min-height: 2.75rem;
+  min-height: var(--tema-altura-control-escritorio, 36px);
   display: flex;
   align-items: center;
   cursor: pointer;
@@ -81,6 +81,14 @@ ESTILOS_EXTENSIBLE_SELECT = """
 .extensible-select-boton:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+@media (max-width: 768px) {
+  .extensible-select-trigger,
+  .extensible-select-entrada,
+  .extensible-select-boton,
+  .extensible-select-resumen {
+    min-height: var(--tema-altura-control-movil, 44px) !important;
+  }
 }
 """
 
@@ -121,7 +129,7 @@ def _error_visible(error: Any) -> rx.Component:
             style={
                 "margin": "0",
                 "color": _VAR_ERROR_TEXTO,
-                "font_size": "0.8125rem",
+                "font_size": "var(--tema-texto-nivel-4, 12px)",
                 "line_height": "1.25",
                 "min_width": "0",
                 "overflow_wrap": "anywhere",
@@ -180,12 +188,12 @@ def extensible_select(
             "width": "100%",
             "max_width": "100%",
             "min_width": "0",
-            "min_height": "2.75rem",
+            "min_height": "var(--tema-altura-control-escritorio, 36px)",
             "border": f"1px solid {_VAR_BORDE_FUERTE}",
-            "border_radius": "8px",
-            "padding": "0 0.6rem",
+            "border_radius": "var(--tema-radio-control, 6px)",
+            "padding": "0 var(--tema-espaciado-8, 8px)",
             "box_sizing": "border-box",
-            "font_size": "0.875rem",
+            "font_size": "var(--tema-texto-nivel-3, 14px)",
             "color": _VAR_TEXTO_PRINCIPAL,
             "background_color": _VAR_SUPERFICIE,
         },
@@ -200,9 +208,9 @@ def extensible_select(
                 etiqueta,
                 html_for=id_select,
                 style={
-                    "color": _VAR_TEXTO_PRINCIPAL,
-                    "font_size": "0.875rem",
-                    "font_weight": "600",
+                    "color": _VAR_TEXTO_SECUNDARIO,
+                    "font_size": "var(--tema-texto-nivel-4, 12px)",
+                    "font_weight": "var(--tema-peso-medio, 500)",
                     "min_width": "0",
                     "overflow_wrap": "anywhere",
                 },
@@ -217,12 +225,12 @@ def extensible_select(
                         "width": "100%",
                         "max_width": "100%",
                         "min_width": "0",
-                        "min_height": "2.75rem",
+                        "min_height": "var(--tema-altura-control-escritorio, 36px)",
                         "border": f"1px solid {_VAR_BORDE_FUERTE}",
-                        "border_radius": "8px",
-                        "padding": "0 0.75rem",
+                        "border_radius": "var(--tema-radio-control, 6px)",
+                        "padding": "0 var(--tema-espaciado-12, 12px)",
                         "box_sizing": "border-box",
-                        "font_size": "0.875rem",
+                        "font_size": "var(--tema-texto-nivel-3, 14px)",
                         "color": _VAR_TEXTO_PRINCIPAL,
                         "background_color": _VAR_SUPERFICIE,
                     },
@@ -244,7 +252,7 @@ def extensible_select(
             style={
                 "display": "flex",
                 "flex_direction": "column",
-                "gap": "0.35rem",
+                "gap": "var(--tema-espaciado-8, 8px)",
                 "width": "100%",
                 "min_width": "0",
                 "overflow_wrap": "anywhere",
@@ -255,13 +263,13 @@ def extensible_select(
                 texto_agregar_nuevo,
                 class_name="extensible-select-resumen",
                 style={
-                    "min_height": "2.75rem",
+                    "min_height": "var(--tema-altura-control-escritorio, 36px)",
                     "display": "flex",
                     "align_items": "center",
-                    "padding": "0.25rem 0.1rem",
+                    "padding": "var(--tema-espaciado-8, 8px) var(--tema-espaciado-8, 8px)",
                     "color": _VAR_ACENTO_FUERTE,
-                    "font_size": "0.8125rem",
-                    "font_weight": "600",
+                    "font_size": "var(--tema-texto-nivel-4, 12px)",
+                    "font_weight": "var(--tema-peso-medio, 500)",
                     "cursor": "pointer",
                     "min_width": "0",
                     "overflow_wrap": "anywhere",
@@ -275,16 +283,16 @@ def extensible_select(
                     class_name="extensible-select-boton",
                     on_click=on_agregar,
                     style={
-                        "min_height": "2.75rem",
+                        "min_height": "var(--tema-altura-control-escritorio, 36px)",
                         "min_width": "2.75rem",
-                        "padding": "0.5rem 0.85rem",
+                        "padding": "var(--tema-espaciado-8, 8px) var(--tema-espaciado-12, 12px)",
                         "border": f"1px solid {_VAR_ACENTO}",
-                        "border_radius": "8px",
+                        "border_radius": "var(--tema-radio-control, 6px)",
                         "background_color": _VAR_ACENTO,
                         "color": _VAR_TEXTO_SOBRE_ACENTO,
                         "font_family": "inherit",
-                        "font_size": "0.8125rem",
-                        "font_weight": "600",
+                        "font_size": "var(--tema-texto-nivel-4, 12px)",
+                        "font_weight": "var(--tema-peso-medio, 500)",
                         "cursor": "pointer",
                         "flex_shrink": 0,
                     },
@@ -294,7 +302,7 @@ def extensible_select(
                     "display": "flex",
                     "flex_wrap": "wrap",
                     "align_items": "center",
-                    "gap": "0.4rem",
+                    "gap": "var(--tema-espaciado-8, 8px)",
                     "width": "100%",
                     "min_width": "0",
                 },
@@ -309,7 +317,7 @@ def extensible_select(
         style={
             "display": "flex",
             "flex_direction": "column",
-            "gap": "0.35rem",
+            "gap": "var(--tema-espaciado-8, 8px)",
             "width": "100%",
             "max_width": "100%",
             "min_width": "0",

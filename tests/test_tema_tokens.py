@@ -23,7 +23,6 @@ REUTILIZABLES = (
     "marca.py",
     "nfpa_badge.py",
     "data_table_shell.py",
-    "selector_responsable.py",
     "historial.py",
     "extensible_select.py",
     "dialogo_confirmacion.py",
@@ -34,7 +33,8 @@ APLICACION = (
     "kpi.py",
     "filtros.py",
     "ficha_detalle.py",
-    "selector_tema.py",
+    "boton_tema.py",
+    "perfil_responsable.py",
 )
 
 _RE_COLOR_LITERAL = re.compile(
@@ -173,7 +173,11 @@ def test_tema_es_puro_sin_import_rx() -> None:
         or modulo.startswith("reflex_base.")
         for modulo in modulos
     )
-    assert not any(modulo.startswith("inventario_ibe") for modulo in modulos)
+    # El único módulo del proyecto que el tema puede consumir es la marca pura (RF-2).
+    assert not any(
+        modulo.startswith("inventario_ibe") and modulo != "inventario_ibe.branding"
+        for modulo in modulos
+    )
 
 
 def test_sin_colores_fijos_de_un_modo_en_componentes_y_paginas() -> None:
@@ -275,7 +279,7 @@ def test_fallback_de_marca_conserva_color_texto_principal_sin_recoloreo() -> Non
     """RF-17: el texto de respaldo usa `texto_principal` y no se recolorea en oscuro."""
     codigo_marca = (COMPONENTES / "marca.py").read_text(encoding="utf-8")
     assert "data-marca-fallback" in codigo_marca
-    assert "var(--tema-texto-principal, #111827)" in codigo_marca
+    assert "var(--tema-texto-principal, #0F172A)" in codigo_marca
     codigo_layout = (COMPONENTES / "layout.py").read_text(encoding="utf-8")
     assert "data-marca-fallback" not in codigo_layout
 

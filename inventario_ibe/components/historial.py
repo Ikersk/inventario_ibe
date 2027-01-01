@@ -28,10 +28,10 @@ TEXTO_ANTERIOR = "Anterior"
 TEXTO_SIGUIENTE = "Siguiente"
 
 # Variables CSS de la paleta de tema con reserva clara (RNF-4).
-_VAR_SUPERFICIE = "var(--tema-superficie, #FFFFFF)"
-_VAR_TEXTO_PRINCIPAL = "var(--tema-texto-principal, #111827)"
-_VAR_TEXTO_SECUNDARIO = "var(--tema-texto-secundario, #4B5563)"
-_VAR_BORDE_FUERTE = "var(--tema-borde-fuerte, #6B7280)"
+_VAR_SUPERFICIE = "var(--tema-superficie, #F8FAFC)"
+_VAR_TEXTO_PRINCIPAL = "var(--tema-texto-principal, #0F172A)"
+_VAR_TEXTO_SECUNDARIO = "var(--tema-texto-secundario, #475569)"
+_VAR_BORDE_FUERTE = "var(--tema-borde-fuerte, #56657A)"
 _VAR_ERROR_FONDO = "var(--tema-estado-error-fondo, #FEF2F2)"
 _VAR_ERROR_BORDE = "var(--tema-estado-error-borde, #B91C1C)"
 _VAR_ERROR_TEXTO = "var(--tema-estado-error-texto, #7F1D1D)"
@@ -39,7 +39,7 @@ _VAR_ERROR_TEXTO = "var(--tema-estado-error-texto, #7F1D1D)"
 #: Reglas de foco del botón de reintento (RNF-3, RNF-4).
 ESTILOS_HISTORIAL = """
 .historial-reintentar:focus-visible {
-  outline: 2px solid var(--tema-anillo-foco, #1D4ED8);
+  outline: 2px solid var(--tema-anillo-foco, #1D4E89);
   outline-offset: 2px;
 }
 """
@@ -96,7 +96,7 @@ def _elegir(condicion: Any, verdadero: Any, falso: Any) -> Any:
 def _texto_o_ausente(valor: Any) -> Any:
     """Texto visible de un campo; nulo o vacío se muestra como «—» (RF-19)."""
     if isinstance(valor, rx.Var):
-        texto = valor.to(str).strip()
+        texto = valor.to_string(use_json=False).strip()
         vacio = rx.cond(valor.is_none(), True, texto.length() == 0)
         return rx.cond(vacio, AUSENTE, texto)
     if valor is None:
@@ -193,8 +193,8 @@ def historial(
                 style={
                     "margin": "0",
                     "color": _VAR_ERROR_TEXTO,
-                    "font_size": "0.9375rem",
-                    "font_weight": "600",
+                    "font_size": "var(--tema-texto-nivel-3, 14px)",
+                    "font_weight": "var(--tema-peso-medio, 500)",
                     "overflow_wrap": "anywhere",
                 },
             ),
@@ -207,16 +207,16 @@ def historial(
                         custom_attrs={"aria-label": "Reintentar carga del historial"},
                         on_click=on_reintentar,
                         style={
-                            "min_height": "2.75rem",
+                            "min_height": "var(--tema-altura-control-escritorio, 36px)",
                             "min_width": "2.75rem",
-                            "padding": "0.5rem 1rem",
+                            "padding": "var(--tema-espaciado-8, 8px) var(--tema-espaciado-16, 16px)",
                             "border": f"1px solid {_VAR_BORDE_FUERTE}",
-                            "border_radius": "8px",
+                            "border_radius": "var(--tema-radio-control, 6px)",
                             "background_color": _VAR_SUPERFICIE,
                             "color": _VAR_TEXTO_PRINCIPAL,
                             "font_family": "inherit",
-                            "font_size": "0.875rem",
-                            "font_weight": "600",
+                            "font_size": "var(--tema-texto-nivel-3, 14px)",
+                            "font_weight": "var(--tema-peso-medio, 500)",
                             "cursor": "pointer",
                         },
                     )
@@ -228,13 +228,13 @@ def historial(
                 "display": "flex",
                 "flex_direction": "column",
                 "align_items": "flex-start",
-                "gap": "0.75rem",
+                "gap": "var(--tema-espaciado-12, 12px)",
                 "width": "100%",
                 "min_width": "0",
-                "padding": "1rem",
+                "padding": "var(--tema-espaciado-16, 16px)",
                 "background_color": _VAR_ERROR_FONDO,
                 "border": f"1px solid {_VAR_ERROR_BORDE}",
-                "border_radius": "8px",
+                "border_radius": "var(--tema-radio-control, 6px)",
             },
         ),
         _elegir(
@@ -247,7 +247,7 @@ def historial(
                 style={
                     "margin": "0",
                     "color": _VAR_TEXTO_SECUNDARIO,
-                    "font_size": "0.9375rem",
+                    "font_size": "var(--tema-texto-nivel-3, 14px)",
                 },
             ),
         ),
@@ -260,7 +260,7 @@ def historial(
         style={
             "display": "flex",
             "flex_direction": "column",
-            "gap": "0.75rem",
+            "gap": "var(--tema-espaciado-12, 12px)",
             "width": "100%",
             "max_width": "100%",
             "min_width": "0",

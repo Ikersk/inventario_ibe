@@ -42,18 +42,22 @@ TEXTO_SIN_RESULTADOS_REACTIVOS = (
 TEXTO_NFPA_SIN_DATOS = "NFPA 704 sin datos"
 
 # Tokens de la paleta de tema con reserva clara (RF-19, RF-21, RF-23).
-_TEMA_TEXTO_PRINCIPAL = "var(--tema-texto-principal, #111827)"
-_TEMA_TEXTO_SECUNDARIO = "var(--tema-texto-secundario, #4B5563)"
-_TEMA_TEXTO_SOBRE_ACENTO = "var(--tema-texto-sobre-acento, #FFFFFF)"
-_TEMA_SUPERFICIE = "var(--tema-superficie, #FFFFFF)"
-_TEMA_BORDE_FUERTE = "var(--tema-borde-fuerte, #6B7280)"
-_TEMA_ACENTO = "var(--tema-acento, #1D4ED8)"
-_TEMA_ESTADO_VACIO_FONDO = "var(--tema-estado-vacio-fondo, #F9FAFB)"
-_TEMA_ESTADO_VACIO_BORDE = "var(--tema-estado-vacio-borde, #6B7280)"
-_TEMA_ESTADO_VACIO_TEXTO = "var(--tema-estado-vacio-texto, #111827)"
+_TEMA_TEXTO_PRINCIPAL = "var(--tema-texto-principal, #0F172A)"
+_TEMA_TEXTO_SECUNDARIO = "var(--tema-texto-secundario, #475569)"
+_TEMA_TEXTO_SOBRE_ACENTO = "var(--tema-texto-sobre-acento, #F8FAFC)"
+_TEMA_SUPERFICIE = "var(--tema-superficie, #F8FAFC)"
+_TEMA_BORDE_FUERTE = "var(--tema-borde-fuerte, #56657A)"
+_TEMA_ACENTO = "var(--tema-acento, #1D4E89)"
+_TEMA_ESTADO_VACIO_FONDO = "var(--tema-estado-vacio-fondo, #EEF2F6)"
+_TEMA_ESTADO_VACIO_BORDE = "var(--tema-estado-vacio-borde, #56657A)"
+_TEMA_ESTADO_VACIO_TEXTO = "var(--tema-estado-vacio-texto, #0F172A)"
 _TEMA_ESTADO_ERROR_FONDO = "var(--tema-estado-error-fondo, #FEF2F2)"
 _TEMA_ESTADO_ERROR_BORDE = "var(--tema-estado-error-borde, #B91C1C)"
 _TEMA_ESTADO_ERROR_TEXTO = "var(--tema-estado-error-texto, #7F1D1D)"
+_TEMA_FUENTE_MONO = (
+    'var(--tema-fuente-mono, "JetBrains Mono", ui-monospace, '
+    "SFMono-Regular, Menlo, Consolas, monospace)"
+)
 
 #: Columnas de la tabla de Reactivos (RF-5, RF-30). En móvil Nombre, Stock y NFPA.
 COLUMNAS_REACTIVOS = [
@@ -95,13 +99,13 @@ def _estado_vacio(mensaje: str) -> rx.Component:
         mensaje,
         role="status",
         style={
-            "margin": "1rem 0",
-            "padding": "1rem",
+            "margin": "var(--tema-espaciado-16, 16px) 0",
+            "padding": "var(--tema-espaciado-16, 16px)",
             "color": _TEMA_ESTADO_VACIO_TEXTO,
-            "font_size": "0.9375rem",
+            "font_size": "var(--tema-texto-nivel-3, 14px)",
             "background_color": _TEMA_ESTADO_VACIO_FONDO,
             "border": f"1px dashed {_TEMA_ESTADO_VACIO_BORDE}",
-            "border_radius": "8px",
+            "border_radius": "var(--tema-radio-control, 6px)",
         },
     )
 
@@ -138,18 +142,18 @@ def _boton_accion(
             "display": "inline-flex",
             "align_items": "center",
             "justify_content": "center",
-            "gap": "0.4rem",
-            "min_height": "2.75rem",
+            "gap": "var(--tema-espaciado-8, 8px)",
+            "min_height": "var(--tema-altura-control-escritorio, 36px)",
             "min_width": "2.75rem",
-            "padding": "0.5rem 1rem",
+            "padding": "var(--tema-espaciado-8, 8px) var(--tema-espaciado-16, 16px)",
             "border": f"1px solid {borde}",
-            "border_radius": "8px",
+            "border_radius": "var(--tema-radio-control, 6px)",
             "box_sizing": "border-box",
             "background_color": fondo,
             "color": color,
             "font_family": "inherit",
-            "font_size": "0.875rem",
-            "font_weight": "600",
+            "font_size": "var(--tema-texto-nivel-3, 14px)",
+            "font_weight": "var(--tema-peso-medio, 500)",
             "cursor": "pointer",
         },
     )
@@ -170,8 +174,8 @@ def _estado_error(mensaje: Any, on_reintentar: Any) -> rx.Component:
             style={
                 "margin": "0",
                 "color": _TEMA_ESTADO_ERROR_TEXTO,
-                "font_size": "0.9375rem",
-                "font_weight": "600",
+                "font_size": "var(--tema-texto-nivel-3, 14px)",
+                "font_weight": "var(--tema-peso-medio, 500)",
             },
         ),
         rx.el.button(
@@ -180,16 +184,16 @@ def _estado_error(mensaje: Any, on_reintentar: Any) -> rx.Component:
             class_name="filtro-boton",
             on_click=on_reintentar,
             style={
-                "min_height": "2.75rem",
+                "min_height": "var(--tema-altura-control-escritorio, 36px)",
                 "min_width": "2.75rem",
-                "padding": "0.5rem 1rem",
+                "padding": "var(--tema-espaciado-8, 8px) var(--tema-espaciado-16, 16px)",
                 "border": f"1px solid {_TEMA_BORDE_FUERTE}",
-                "border_radius": "8px",
+                "border_radius": "var(--tema-radio-control, 6px)",
                 "background_color": _TEMA_SUPERFICIE,
                 "color": _TEMA_TEXTO_PRINCIPAL,
                 "font_family": "inherit",
-                "font_size": "0.875rem",
-                "font_weight": "600",
+                "font_size": "var(--tema-texto-nivel-3, 14px)",
+                "font_weight": "var(--tema-peso-medio, 500)",
                 "cursor": "pointer",
             },
         ),
@@ -197,14 +201,14 @@ def _estado_error(mensaje: Any, on_reintentar: Any) -> rx.Component:
             "display": "flex",
             "flex_direction": "column",
             "align_items": "flex-start",
-            "gap": "0.75rem",
+            "gap": "var(--tema-espaciado-12, 12px)",
             "width": "100%",
             "min_width": "0",
-            "margin": "1rem 0",
-            "padding": "1rem",
+            "margin": "var(--tema-espaciado-16, 16px) 0",
+            "padding": "var(--tema-espaciado-16, 16px)",
             "background_color": _TEMA_ESTADO_ERROR_FONDO,
             "border": f"1px solid {_TEMA_ESTADO_ERROR_BORDE}",
-            "border_radius": "8px",
+            "border_radius": "var(--tema-radio-control, 6px)",
         },
     )
 
@@ -244,7 +248,7 @@ def _fila_kpis() -> rx.Component:
         style={
             "display": "grid",
             "grid_template_columns": "repeat(auto-fit, minmax(min(100%, 9rem), 1fr))",
-            "gap": "0.5rem",
+            "gap": "var(--tema-espaciado-12, 12px)",
             "width": "100%",
             "max_width": "100%",
             "min_width": "0",
@@ -281,7 +285,7 @@ def _barra_acciones() -> rx.Component:
                     "flex_basis": "100%",
                     "text_align": "right",
                     "color": _TEMA_ESTADO_ERROR_TEXTO,
-                    "font_size": "0.8125rem",
+                    "font_size": "var(--tema-texto-nivel-4, 12px)",
                     "min_width": "0",
                     "overflow_wrap": "anywhere",
                 },
@@ -294,11 +298,11 @@ def _barra_acciones() -> rx.Component:
             "display": "flex",
             "align_items": "center",
             "justify_content": "flex-end",
-            "gap": "0.5rem",
+            "gap": "var(--tema-espaciado-8, 8px)",
             "flex_wrap": "wrap",
             "width": "100%",
             "min_width": "0",
-            "margin": "0 0 0.75rem",
+            "margin": "0 0 var(--tema-espaciado-12, 12px)",
         },
     )
 
@@ -336,7 +340,7 @@ def _panel_filtros() -> rx.Component:
             style={
                 "display": "grid",
                 "grid_template_columns": "repeat(auto-fit, minmax(min(100%, 14rem), 1fr))",
-                "gap": "0.75rem",
+                "gap": "var(--tema-espaciado-12, 12px)",
                 "align_items": "end",
                 "width": "100%",
                 "max_width": "100%",
@@ -348,11 +352,11 @@ def _panel_filtros() -> rx.Component:
         style={
             "display": "flex",
             "flex_direction": "column",
-            "gap": "0.75rem",
+            "gap": "var(--tema-espaciado-12, 12px)",
             "width": "100%",
             "max_width": "100%",
             "min_width": "0",
-            "margin": "0.75rem 0",
+            "margin": "var(--tema-espaciado-12, 12px) 0",
         },
     )
 
@@ -380,7 +384,7 @@ def _render_celda_reactivo(columna: ColumnaTabla, fila: Any) -> Any:
                 custom_attrs={"aria-label": TEXTO_NFPA_SIN_DATOS},
                 style={
                     "color": _TEMA_TEXTO_SECUNDARIO,
-                    "font_size": "0.875rem",
+                    "font_size": "var(--tema-texto-nivel-3, 14px)",
                     "line_height": "1",
                 },
             ),
@@ -405,7 +409,7 @@ def _render_celda_reactivo(columna: ColumnaTabla, fila: Any) -> Any:
                 "display": "flex",
                 "flex_direction": "column",
                 "align_items": "flex-start",
-                "gap": "0.2rem",
+                "gap": "var(--tema-espaciado-8, 8px)",
                 "min_width": "0",
                 "max_width": "100%",
                 "overflow": "hidden",
@@ -423,7 +427,7 @@ def _render_celda_reactivo(columna: ColumnaTabla, fila: Any) -> Any:
                     "white_space": "nowrap",
                     "overflow": "hidden",
                     "text_overflow": "ellipsis",
-                    "font_weight": "600",
+                    "font_weight": "var(--tema-peso-medio, 500)",
                 },
             ),
             rx.cond(
@@ -434,8 +438,9 @@ def _render_celda_reactivo(columna: ColumnaTabla, fila: Any) -> Any:
                     custom_attrs={"title": fila["etiqueta"]},
                     style={
                         "display": "block",
-                        "font_size": "0.75rem",
-                        "font_weight": "500",
+                        "font_family": _TEMA_FUENTE_MONO,
+                        "font_size": "var(--tema-texto-nivel-4, 12px)",
+                        "font_weight": "var(--tema-peso-medio, 500)",
                         "color": _TEMA_TEXTO_SECUNDARIO,
                         "max_width": "100%",
                         "min_width": "0",
@@ -448,7 +453,7 @@ def _render_celda_reactivo(columna: ColumnaTabla, fila: Any) -> Any:
             style={
                 "display": "flex",
                 "flex_direction": "column",
-                "gap": "0.1rem",
+                "gap": "var(--tema-espaciado-8, 8px)",
                 "width": "100%",
                 "min_width": "0",
                 "max_width": "100%",
@@ -502,6 +507,12 @@ def _ficha_reactivo() -> rx.Component:
         on_open_change=EstadoConsulta.cancelar_accion,
         id_foco=EstadoConsulta.ficha_dom_id,
         alerta=EstadoConsulta.ficha_alerta,
+        resumen=EstadoConsulta.ficha_resumen,
+        aviso=EstadoConsulta.aviso_responsable_modal,
+        nfpa_salud=EstadoConsulta.ficha_nfpa_salud,
+        nfpa_inflamabilidad=EstadoConsulta.ficha_nfpa_inflamabilidad,
+        nfpa_reactividad=EstadoConsulta.ficha_nfpa_reactividad,
+        nfpa_especifico=EstadoConsulta.ficha_nfpa_especifico,
         contenido_editar=cuerpo_formulario("reactivos", on_cancelar=EstadoConsulta.cancelar_accion),
         contenido_descontar=cuerpo_descuento(),
         on_descontar=EstadoConsulta.abrir_descuento_ficha,
@@ -549,7 +560,7 @@ def contenido() -> rx.Component:
             "width": "100%",
             "max_width": "100%",
             "min_width": "0",
-            "padding": "1rem",
+            "padding": "var(--tema-espaciado-16, 16px)",
             "box_sizing": "border-box",
             "overflow_wrap": "anywhere",
         },

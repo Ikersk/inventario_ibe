@@ -154,6 +154,7 @@ def test_componente_extensible_select_es_aislado_tokenizado_y_accesible() -> Non
         'role="alert"',
         "focus-visible",
         "2.75rem",
+        "var(--tema-altura-control-escritorio, 36px)",
         "Agregar",
     ):
         assert fragmento in fuente, f"Falta {fragmento!r} en extensible_select.py"

@@ -31,13 +31,47 @@ ESTILOS_ESQUELETO = """
   white-space: nowrap;
   border: 0;
 }
+.esqueleto-control {
+  height: var(--tema-altura-control-escritorio, 36px);
+}
+.esqueleto-interruptores {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tema-espaciado-8, 8px);
+  width: 100%;
+  min-width: 0;
+}
+.esqueleto-interruptor {
+  width: 8.5rem;
+  max-width: 100%;
+  height: var(--tema-altura-control-escritorio, 36px);
+}
+@media (max-width: 768px) {
+  .esqueleto-control {
+    height: var(--tema-altura-control-movil, 44px) !important;
+  }
+  .esqueleto-kpis > .esqueleto-bloque {
+    height: 3.5rem !important;
+    min-height: 3.5rem !important;
+  }
+  .esqueleto-interruptores {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .esqueleto-interruptor {
+    width: 100%;
+    height: var(--tema-altura-control-movil, 44px) !important;
+  }
+}
 """
 
 # Tokens de la paleta de tema con reserva clara (RF-19, RF-21).
-_TEMA_SUPERFICIE = "var(--tema-superficie, #FFFFFF)"
-_TEMA_SUPERFICIE_ALTERNA = "var(--tema-superficie-alterna, #F9FAFB)"
-_TEMA_SUPERFICIE_HOVER = "var(--tema-superficie-hover, #EFF6FF)"
-_TEMA_BORDE = "var(--tema-borde, #D1D5DB)"
+_TEMA_SUPERFICIE = "var(--tema-superficie, #F8FAFC)"
+_TEMA_SUPERFICIE_ALTERNA = "var(--tema-superficie-alterna, #EEF2F6)"
+_TEMA_SUPERFICIE_HOVER = "var(--tema-superficie-hover, #E2E8F0)"
+_TEMA_BORDE = "var(--tema-borde, #7C8AA0)"
 
 
 def _anuncio(texto: str) -> rx.Component:
@@ -55,7 +89,8 @@ def _bloque(
     ancho: str = "100%",
     alto: str = "0.9rem",
     min_height: str | None = None,
-    radio: str = "6px",
+    radio: str = "var(--tema-radio-control, 6px)",
+    class_name: str = "esqueleto-bloque",
 ) -> rx.Component:
     """Bloque neutro reservando el espacio de un elemento real (RF-12)."""
     estilo: dict[str, Any] = {
@@ -70,18 +105,18 @@ def _bloque(
     }
     if min_height is not None:
         estilo["min_height"] = min_height
-    return rx.el.div(class_name="esqueleto-bloque", style=estilo)
+    return rx.el.div(class_name=class_name, style=estilo)
 
 
 def _fila_kpis_esqueleto() -> rx.Component:
     """Cuatro bloques de KPI con la misma rejilla que la fila real (RF-18)."""
     return rx.el.div(
-        *[_bloque(alto="2.75rem") for _ in range(4)],
+        *[_bloque(alto="3rem") for _ in range(4)],
         class_name="esqueleto-kpis",
         style={
             "display": "grid",
             "grid_template_columns": "repeat(auto-fit, minmax(min(100%, 9rem), 1fr))",
-            "gap": "0.5rem",
+            "gap": "var(--tema-espaciado-12, 12px)",
             "width": "100%",
             "max_width": "100%",
             "min_width": "0",
@@ -91,12 +126,39 @@ def _fila_kpis_esqueleto() -> rx.Component:
 
 def _campo_filtro_esqueleto(ancho_etiqueta: str = "5rem") -> rx.Component:
     return rx.el.div(
-        _bloque(ancho=ancho_etiqueta, alto="1.3125rem"),
-        _bloque(alto="2.75rem"),
+        _bloque(ancho=ancho_etiqueta, alto="1.125rem"),
+        _bloque(
+            alto="var(--tema-altura-control-escritorio, 36px)",
+            class_name="esqueleto-bloque esqueleto-control",
+        ),
         style={
             "display": "flex",
             "flex_direction": "column",
-            "gap": "0.35rem",
+            "gap": "var(--tema-espaciado-8, 8px)",
+            "width": "100%",
+            "min_width": "0",
+        },
+    )
+
+
+def _interruptores_esqueleto() -> rx.Component:
+    """Grupo de dos interruptores: en fila en escritorio y apilado en móvil (RF-18)."""
+    return rx.el.div(
+        _bloque(
+            alto="var(--tema-altura-control-escritorio, 36px)",
+            class_name="esqueleto-bloque esqueleto-control esqueleto-interruptor",
+        ),
+        _bloque(
+            alto="var(--tema-altura-control-escritorio, 36px)",
+            class_name="esqueleto-bloque esqueleto-control esqueleto-interruptor",
+        ),
+        class_name="esqueleto-interruptores",
+        style={
+            "display": "flex",
+            "flex_direction": "row",
+            "flex_wrap": "wrap",
+            "align_items": "center",
+            "gap": "var(--tema-espaciado-8, 8px)",
             "width": "100%",
             "min_width": "0",
         },
@@ -116,11 +178,11 @@ def _filtros_esqueleto() -> rx.Component:
         ),
         rx.el.div(
             _campo_filtro_esqueleto("5rem"),
-            _bloque(alto="2.75rem"),
+            _interruptores_esqueleto(),
             style={
                 "display": "grid",
                 "grid_template_columns": "repeat(auto-fit, minmax(min(100%, 14rem), 1fr))",
-                "gap": "0.75rem",
+                "gap": "var(--tema-espaciado-12, 12px)",
                 "align_items": "end",
                 "width": "100%",
                 "max_width": "100%",
@@ -131,11 +193,11 @@ def _filtros_esqueleto() -> rx.Component:
         style={
             "display": "flex",
             "flex_direction": "column",
-            "gap": "0.75rem",
+            "gap": "var(--tema-espaciado-12, 12px)",
             "width": "100%",
             "max_width": "100%",
             "min_width": "0",
-            "margin": "0.75rem 0",
+            "margin": "var(--tema-espaciado-12, 12px) 0",
         },
     )
 
@@ -144,11 +206,11 @@ def _tabla_esqueleto() -> rx.Component:
     """Panel de tabla con cabecera y primeras filas reservadas (RF-12, RF-18)."""
     return rx.el.div(
         rx.el.div(
-            *[_bloque(alto="1.4rem") for _ in range(5)],
+            *[_bloque(alto="1.125rem") for _ in range(5)],
             style={
                 "display": "grid",
                 "grid_template_columns": "repeat(5, minmax(0, 1fr))",
-                "gap": "0.5rem",
+                "gap": "var(--tema-espaciado-8, 8px)",
                 "width": "100%",
                 "min_width": "0",
             },
@@ -156,11 +218,11 @@ def _tabla_esqueleto() -> rx.Component:
         rx.el.div(
             *[
                 rx.el.div(
-                    *[_bloque(alto="1.1rem") for _ in range(5)],
+                    *[_bloque(alto="1.25rem") for _ in range(5)],
                     style={
                         "display": "grid",
                         "grid_template_columns": "repeat(5, minmax(0, 1fr))",
-                        "gap": "0.5rem",
+                        "gap": "var(--tema-espaciado-8, 8px)",
                         "width": "100%",
                         "min_width": "0",
                     },
@@ -170,20 +232,28 @@ def _tabla_esqueleto() -> rx.Component:
             style={
                 "display": "flex",
                 "flex_direction": "column",
-                "gap": "0.65rem",
+                "gap": "var(--tema-espaciado-12, 12px)",
                 "width": "100%",
                 "min_width": "0",
             },
         ),
         rx.el.div(
-            _bloque(ancho="8rem", alto="2.75rem"),
-            _bloque(ancho="7rem", alto="2.75rem"),
+            _bloque(
+                ancho="8rem",
+                alto="var(--tema-altura-control-escritorio, 36px)",
+                class_name="esqueleto-bloque esqueleto-control",
+            ),
+            _bloque(
+                ancho="7rem",
+                alto="var(--tema-altura-control-escritorio, 36px)",
+                class_name="esqueleto-bloque esqueleto-control",
+            ),
             style={
                 "display": "flex",
                 "justify_content": "space-between",
                 "align_items": "center",
-                "gap": "0.75rem",
-                "margin_top": "0.5rem",
+                "gap": "var(--tema-espaciado-12, 12px)",
+                "margin_top": "var(--tema-espaciado-8, 8px)",
                 "width": "100%",
                 "min_width": "0",
             },
@@ -192,14 +262,14 @@ def _tabla_esqueleto() -> rx.Component:
         style={
             "display": "flex",
             "flex_direction": "column",
-            "gap": "0.75rem",
+            "gap": "var(--tema-espaciado-12, 12px)",
             "width": "100%",
             "max_width": "100%",
             "min_width": "0",
             "min_height": "18rem",
-            "padding": "0.5rem",
+            "padding": "var(--tema-espaciado-12, 12px)",
             "border": f"1px solid {_TEMA_BORDE}",
-            "border_radius": "10px",
+            "border_radius": "var(--tema-radio-control, 6px)",
             "background_color": _TEMA_SUPERFICIE,
             "box_sizing": "border-box",
         },
@@ -213,22 +283,34 @@ def esqueleto_inventario() -> rx.Component:
         _anuncio(TEXTO_CARGANDO_INVENTARIO),
         rx.el.div(
             _bloque(ancho="18rem", alto="1.65rem"),
-            style={"margin": "0 0 0.75rem", "min_width": "0"},
+            style={"margin": "0 0 var(--tema-espaciado-12, 12px)", "min_width": "0"},
         ),
         rx.el.div(
-            _bloque(ancho="6.5rem", alto="2.75rem"),
-            _bloque(ancho="7.5rem", alto="2.75rem"),
-            _bloque(ancho="7rem", alto="2.75rem"),
+            _bloque(
+                ancho="6.5rem",
+                alto="var(--tema-altura-control-escritorio, 36px)",
+                class_name="esqueleto-bloque esqueleto-control",
+            ),
+            _bloque(
+                ancho="7.5rem",
+                alto="var(--tema-altura-control-escritorio, 36px)",
+                class_name="esqueleto-bloque esqueleto-control",
+            ),
+            _bloque(
+                ancho="7rem",
+                alto="var(--tema-altura-control-escritorio, 36px)",
+                class_name="esqueleto-bloque esqueleto-control",
+            ),
             class_name="esqueleto-acciones",
             style={
                 "display": "flex",
                 "justify_content": "flex-end",
                 "align_items": "center",
-                "gap": "0.5rem",
+                "gap": "var(--tema-espaciado-8, 8px)",
                 "flex_wrap": "wrap",
                 "width": "100%",
                 "min_width": "0",
-                "margin": "0 0 0.75rem",
+                "margin": "0 0 var(--tema-espaciado-12, 12px)",
             },
         ),
         _fila_kpis_esqueleto(),
@@ -249,11 +331,11 @@ def _tabla_historial_esqueleto() -> rx.Component:
     """Panel de tabla compacta del historial con cinco columnas (RF-18, RF-19)."""
     return rx.el.div(
         rx.el.div(
-            *[_bloque(alto="1.4rem") for _ in range(5)],
+            *[_bloque(alto="1.125rem") for _ in range(5)],
             style={
                 "display": "grid",
                 "grid_template_columns": "minmax(0, 16fr) minmax(0, 16fr) minmax(0, 12fr) minmax(0, 26fr) minmax(0, 30fr)",
-                "gap": "0.5rem",
+                "gap": "var(--tema-espaciado-8, 8px)",
                 "width": "100%",
                 "min_width": "0",
             },
@@ -263,20 +345,28 @@ def _tabla_historial_esqueleto() -> rx.Component:
             style={
                 "display": "flex",
                 "flex_direction": "column",
-                "gap": "0.65rem",
+                "gap": "var(--tema-espaciado-12, 12px)",
                 "width": "100%",
                 "min_width": "0",
             },
         ),
         rx.el.div(
-            _bloque(ancho="8rem", alto="2.75rem"),
-            _bloque(ancho="7rem", alto="2.75rem"),
+            _bloque(
+                ancho="8rem",
+                alto="var(--tema-altura-control-escritorio, 36px)",
+                class_name="esqueleto-bloque esqueleto-control",
+            ),
+            _bloque(
+                ancho="7rem",
+                alto="var(--tema-altura-control-escritorio, 36px)",
+                class_name="esqueleto-bloque esqueleto-control",
+            ),
             style={
                 "display": "flex",
                 "justify_content": "space-between",
                 "align_items": "center",
-                "gap": "0.75rem",
-                "margin_top": "0.5rem",
+                "gap": "var(--tema-espaciado-12, 12px)",
+                "margin_top": "var(--tema-espaciado-8, 8px)",
                 "width": "100%",
                 "min_width": "0",
             },
@@ -285,14 +375,14 @@ def _tabla_historial_esqueleto() -> rx.Component:
         style={
             "display": "flex",
             "flex_direction": "column",
-            "gap": "0.75rem",
+            "gap": "var(--tema-espaciado-12, 12px)",
             "width": "100%",
             "max_width": "100%",
             "min_width": "0",
             "min_height": "18rem",
-            "padding": "0.5rem",
+            "padding": "var(--tema-espaciado-12, 12px)",
             "border": f"1px solid {_TEMA_BORDE}",
-            "border_radius": "10px",
+            "border_radius": "var(--tema-radio-control, 6px)",
             "background_color": _TEMA_SUPERFICIE,
             "box_sizing": "border-box",
         },
@@ -302,11 +392,11 @@ def _tabla_historial_esqueleto() -> rx.Component:
 def _fila_historial_esqueleto() -> rx.Component:
     """Fila del esqueleto del historial con cinco celdas (RF-18)."""
     return rx.el.div(
-        *[_bloque(alto="1.1rem") for _ in range(5)],
+        *[_bloque(alto="1.25rem") for _ in range(5)],
         style={
             "display": "grid",
             "grid_template_columns": "minmax(0, 16fr) minmax(0, 16fr) minmax(0, 12fr) minmax(0, 26fr) minmax(0, 30fr)",
-            "gap": "0.5rem",
+            "gap": "var(--tema-espaciado-8, 8px)",
             "width": "100%",
             "min_width": "0",
         },
@@ -320,10 +410,14 @@ def esqueleto_historial() -> rx.Component:
         _anuncio(TEXTO_CARGANDO_HISTORIAL),
         rx.el.div(
             _bloque(ancho="16rem", alto="1.65rem"),
-            style={"margin": "0 0 0.75rem", "min_width": "0"},
+            style={"margin": "0 0 var(--tema-espaciado-12, 12px)", "min_width": "0"},
         ),
         rx.el.div(
-            _bloque(ancho="7.5rem", alto="2.75rem"),
+            _bloque(
+                ancho="7.5rem",
+                alto="var(--tema-altura-control-escritorio, 36px)",
+                class_name="esqueleto-bloque esqueleto-control",
+            ),
             class_name="esqueleto-acciones",
             style={
                 "display": "flex",
@@ -331,7 +425,7 @@ def esqueleto_historial() -> rx.Component:
                 "align_items": "center",
                 "width": "100%",
                 "min_width": "0",
-                "margin": "0 0 0.75rem",
+                "margin": "0 0 var(--tema-espaciado-12, 12px)",
             },
         ),
         _tabla_historial_esqueleto(),

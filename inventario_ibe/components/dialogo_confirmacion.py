@@ -18,13 +18,13 @@ TEXTO_CONFIRMAR_POR_DEFECTO = "Eliminar"
 TEXTO_CANCELAR_POR_DEFECTO = "Cancelar"
 
 # Variables CSS de la paleta de tema con reserva clara (RNF-4).
-_VAR_SUPERFICIE = "var(--tema-superficie, #FFFFFF)"
-_VAR_TEXTO_PRINCIPAL = "var(--tema-texto-principal, #111827)"
-_VAR_TEXTO_SECUNDARIO = "var(--tema-texto-secundario, #4B5563)"
-_VAR_BORDE = "var(--tema-borde, #D1D5DB)"
-_VAR_BORDE_FUERTE = "var(--tema-borde-fuerte, #6B7280)"
-_VAR_ANILLO_FOCO = "var(--tema-anillo-foco, #1D4ED8)"
-_VAR_TEXTO_SOBRE_ACENTO = "var(--tema-texto-sobre-acento, #FFFFFF)"
+_VAR_SUPERFICIE = "var(--tema-superficie, #F8FAFC)"
+_VAR_TEXTO_PRINCIPAL = "var(--tema-texto-principal, #0F172A)"
+_VAR_TEXTO_SECUNDARIO = "var(--tema-texto-secundario, #475569)"
+_VAR_BORDE = "var(--tema-borde, #7C8AA0)"
+_VAR_BORDE_FUERTE = "var(--tema-borde-fuerte, #56657A)"
+_VAR_ANILLO_FOCO = "var(--tema-anillo-foco, #1D4E89)"
+_VAR_TEXTO_SOBRE_ACENTO = "var(--tema-texto-sobre-acento, #F8FAFC)"
 _VAR_ERROR_FONDO = "var(--tema-alerta-rojo-fondo, #FEE2E2)"
 _VAR_ERROR_BORDE = "var(--tema-alerta-rojo-borde, #B91C1C)"
 _VAR_ERROR_TEXTO = "var(--tema-alerta-rojo-texto, #7F1D1D)"
@@ -32,10 +32,10 @@ _VAR_ERROR_TEXTO = "var(--tema-alerta-rojo-texto, #7F1D1D)"
 ESTILOS_DIALOGO_CONFIRMACION = """
 .rt-BaseDialogOverlay.rt-AlertDialogOverlay::before,
 .rt-BaseDialogOverlay.rt-DialogOverlay::before {
-  background-color: var(--tema-overlay, rgba(17, 24, 39, 0.45));
+  background-color: var(--tema-overlay, rgba(15, 23, 42, 0.45));
 }
 .dialogo-confirmacion-boton:focus-visible {
-  outline: 2px solid var(--tema-anillo-foco, #1D4ED8);
+  outline: 2px solid var(--tema-anillo-foco, #1D4E89);
   outline-offset: 2px;
 }
 """
@@ -81,13 +81,13 @@ def dialogo_confirmacion(
             role="alert",
             style={
                 "margin": "0",
-                "padding": "0.5rem 0.65rem",
+                "padding": "var(--tema-espaciado-8, 8px) var(--tema-espaciado-12, 12px)",
                 "color": _VAR_ERROR_TEXTO,
                 "background_color": _VAR_ERROR_FONDO,
                 "border": f"1px solid {_VAR_ERROR_BORDE}",
-                "border_radius": "8px",
-                "font_size": "0.875rem",
-                "font_weight": "600",
+                "border_radius": "var(--tema-radio-control, 6px)",
+                "font_size": "var(--tema-texto-nivel-3, 14px)",
+                "font_weight": "var(--tema-peso-medio, 500)",
                 "min_width": "0",
                 "overflow_wrap": "anywhere",
             },
@@ -103,8 +103,9 @@ def dialogo_confirmacion(
                 style={
                     "margin": "0",
                     "color": _VAR_TEXTO_PRINCIPAL,
-                    "font_size": "1.0625rem",
-                    "font_weight": "700",
+                    "font_size": "var(--tema-texto-nivel-1, 22px)",
+                    "font_weight": "var(--tema-peso-semi, 600)",
+                    "letter_spacing": "-0.02em",
                     "line_height": "1.3",
                     "min_width": "0",
                     "overflow_wrap": "anywhere",
@@ -113,9 +114,9 @@ def dialogo_confirmacion(
             rx.alert_dialog.description(
                 mensaje,
                 style={
-                    "margin": "0.5rem 0 0",
+                    "margin": "var(--tema-espaciado-8, 8px) 0 0",
                     "color": _VAR_TEXTO_SECUNDARIO,
-                    "font_size": "0.9375rem",
+                    "font_size": "var(--tema-texto-nivel-3, 14px)",
                     "line_height": "1.4",
                     "min_width": "0",
                     "overflow_wrap": "anywhere",
@@ -130,16 +131,16 @@ def dialogo_confirmacion(
                         class_name="dialogo-confirmacion-boton",
                         custom_attrs={"aria-label": etiqueta_cancelar},
                         style={
-                            "min_height": "2.75rem",
+                            "min_height": "var(--tema-altura-control-escritorio, 36px)",
                             "min_width": "2.75rem",
-                            "padding": "0.5rem 1rem",
+                            "padding": "var(--tema-espaciado-8, 8px) var(--tema-espaciado-16, 16px)",
                             "border": f"1px solid {_VAR_BORDE_FUERTE}",
-                            "border_radius": "8px",
+                            "border_radius": "var(--tema-radio-control, 6px)",
                             "background_color": _VAR_SUPERFICIE,
                             "color": _VAR_TEXTO_PRINCIPAL,
                             "font_family": "inherit",
-                            "font_size": "0.875rem",
-                            "font_weight": "600",
+                            "font_size": "var(--tema-texto-nivel-3, 14px)",
+                            "font_weight": "var(--tema-peso-medio, 500)",
                             "cursor": "pointer",
                         },
                     )
@@ -152,16 +153,16 @@ def dialogo_confirmacion(
                         on_click=on_confirmar,
                         custom_attrs={"aria-label": etiqueta_confirmar},
                         style={
-                            "min_height": "2.75rem",
+                            "min_height": "var(--tema-altura-control-escritorio, 36px)",
                             "min_width": "2.75rem",
-                            "padding": "0.5rem 1rem",
+                            "padding": "var(--tema-espaciado-8, 8px) var(--tema-espaciado-16, 16px)",
                             "border": f"1px solid {_VAR_ERROR_BORDE}",
-                            "border_radius": "8px",
+                            "border_radius": "var(--tema-radio-control, 6px)",
                             "background_color": _VAR_ERROR_BORDE,
                             "color": _VAR_TEXTO_SOBRE_ACENTO,
                             "font_family": "inherit",
-                            "font_size": "0.875rem",
-                            "font_weight": "700",
+                            "font_size": "var(--tema-texto-nivel-3, 14px)",
+                            "font_weight": "var(--tema-peso-medio, 500)",
                             "cursor": "pointer",
                         },
                     )
@@ -170,11 +171,11 @@ def dialogo_confirmacion(
                     "display": "flex",
                     "justify_content": "flex-end",
                     "align_items": "center",
-                    "gap": "0.5rem",
+                    "gap": "var(--tema-espaciado-8, 8px)",
                     "flex_wrap": "wrap",
                     "width": "100%",
                     "min_width": "0",
-                    "margin_top": "0.5rem",
+                    "margin_top": "var(--tema-espaciado-8, 8px)",
                 },
             ),
             custom_attrs={
@@ -191,12 +192,12 @@ def dialogo_confirmacion(
                 "overflow_x": "hidden",
                 "overflow_wrap": "anywhere",
                 "box_sizing": "border-box",
-                "padding": "1rem",
+                "padding": "var(--tema-espaciado-16, 16px)",
                 "display": "flex",
                 "flex_direction": "column",
-                "gap": "0.75rem",
+                "gap": "var(--tema-espaciado-12, 12px)",
                 "border": f"1px solid {_VAR_BORDE}",
-                "border_radius": "10px",
+                "border_radius": "var(--tema-radio-control, 6px)",
                 "background_color": _VAR_SUPERFICIE,
                 "color": _VAR_TEXTO_PRINCIPAL,
             },

@@ -18,7 +18,6 @@ ARCHIVOS = {
     "marca": COMPONENTES / "marca.py",
     "nfpa_badge": COMPONENTES / "nfpa_badge.py",
     "data_table_shell": COMPONENTES / "data_table_shell.py",
-    "selector_responsable": COMPONENTES / "selector_responsable.py",
     "historial": COMPONENTES / "historial.py",
     "extensible_select": COMPONENTES / "extensible_select.py",
     "dialogo_confirmacion": COMPONENTES / "dialogo_confirmacion.py",
@@ -94,18 +93,6 @@ def test_api_publica_minima_de_cada_componente() -> None:
     assert {"salud", "inflamabilidad", "reactividad", "especifico"} <= argumentos_nfpa
     argumentos_tabla = _argumentos_funcion("data_table_shell", "data_table_shell")
     assert {"columnas", "filas", "on_row_click"} <= argumentos_tabla
-    argumentos_responsable = _argumentos_funcion(
-        "selector_responsable", "selector_responsable"
-    )
-    assert {
-        "responsables",
-        "valor",
-        "on_seleccionar",
-        "entrada",
-        "on_cambiar_entrada",
-        "on_agregar",
-        "error",
-    } <= argumentos_responsable
     argumentos_historial = _argumentos_funcion("historial", "historial")
     assert {
         "filas",
@@ -215,7 +202,6 @@ def test_init_exporta_los_componentes_reutilizables() -> None:
         "marca",
         "nfpa_badge",
         "data_table_shell",
-        "selector_responsable",
         "historial",
         "extensible_select",
         "dialogo_confirmacion",

@@ -18,29 +18,72 @@ from typing import Any
 import reflex as rx
 
 from inventario_ibe.components.alerta_stock import alerta_stock
+from inventario_ibe.components.nfpa_badge import nfpa_badge
 
 # Tokens de la paleta de tema con reserva clara (RF-19, RF-20, RF-21).
-_TEMA_SUPERFICIE = "var(--tema-superficie, #FFFFFF)"
-_TEMA_TEXTO_PRINCIPAL = "var(--tema-texto-principal, #111827)"
-_TEMA_TEXTO_SECUNDARIO = "var(--tema-texto-secundario, #4B5563)"
-_TEMA_BORDE = "var(--tema-borde, #D1D5DB)"
-_TEMA_BORDE_FUERTE = "var(--tema-borde-fuerte, #6B7280)"
-_TEMA_ANILLO_FOCO = "var(--tema-anillo-foco, #1D4ED8)"
+_TEMA_SUPERFICIE = "var(--tema-superficie, #F8FAFC)"
+_TEMA_TEXTO_PRINCIPAL = "var(--tema-texto-principal, #0F172A)"
+_TEMA_TEXTO_SECUNDARIO = "var(--tema-texto-secundario, #475569)"
+_TEMA_BORDE = "var(--tema-borde, #7C8AA0)"
+_TEMA_BORDE_FUERTE = "var(--tema-borde-fuerte, #56657A)"
+_TEMA_ANILLO_FOCO = "var(--tema-anillo-foco, #1D4E89)"
+_TEMA_FUENTE_MONO = (
+    'var(--tema-fuente-mono, "JetBrains Mono", ui-monospace, '
+    "SFMono-Regular, Menlo, Consolas, monospace)"
+)
 
 #: Rótulo de la sección que contiene la alerta de stock (RF-8, RF-10).
 _TITULO_STOCK_UBICACION = "Stock y ubicación"
 
-#: Reglas de foco y overlay de la ficha modal (RF-20, RNF-4).
+#: Etiquetas cuyo valor literal se muestra en monoespaciada (RF-6).
+_ETIQUETAS_MONO = ("Fórmula", "Etiqueta", "Código")
+
+#: Reglas de foco, overlay, resumen y cuadrícula de la ficha (RF-20, RF-28 a RF-30).
 ESTILOS_FICHA = """
 .rt-BaseDialogOverlay.rt-DialogOverlay::before {
-  background-color: var(--tema-overlay, rgba(17, 24, 39, 0.45));
+  background-color: var(--tema-overlay, rgba(15, 23, 42, 0.45));
 }
 .ficha-cerrar:focus-visible,
 .ficha-descontar:focus-visible,
 .ficha-editar:focus-visible,
 .ficha-eliminar:focus-visible {
-  outline: 2px solid var(--tema-anillo-foco, #1D4ED8);
+  outline: 2px solid var(--tema-anillo-foco, #1D4E89);
   outline-offset: 2px;
+}
+.ficha-resumen {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tema-espaciado-12, 12px);
+  width: 100%;
+  min-width: 0;
+  padding-bottom: var(--tema-espaciado-12, 12px);
+}
+.ficha-cuadricula {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--tema-espaciado-24, 24px);
+  row-gap: var(--tema-espaciado-8, 8px);
+  margin: 0;
+  width: 100%;
+  min-width: 0;
+}
+.ficha-bloque {
+  border-bottom: 1px solid var(--tema-borde, #7C8AA0);
+  padding: var(--tema-espaciado-8, 8px) 0;
+  min-width: 0;
+}
+.ficha-seccion {
+  border: 0;
+  background-color: transparent;
+}
+.ficha-aviso-responsable:focus-visible {
+  outline: 2px solid var(--tema-anillo-foco, #1D4E89);
+  outline-offset: 2px;
+}
+@media (max-width: 768px) {
+  .ficha-cuadricula {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 """
 
@@ -66,46 +109,133 @@ def _script_foco_fila(id_foco: Any) -> Any:
     )
 
 
-def _bloque_detalle(bloque: Any) -> rx.Component:
-    """Un bloque etiqueta/valor dentro de su sección (RF-8, RF-39, RF-40)."""
+def _es_etiqueta_mono(etiqueta: Any) -> Any:
+    """Indica si el valor literal del bloque va en monoespaciada (RF-6)."""
+    if isinstance(etiqueta, rx.Var):
+        return (
+            (etiqueta == "Fórmula")
+            | (etiqueta == "Etiqueta")
+            | (etiqueta == "Código")
+        )
+    return str(etiqueta) in _ETIQUETAS_MONO
+
+
+def _es_bloque_nfpa(etiqueta: Any) -> Any:
+    """Indica si el bloque corresponde al indicador NFPA 704 (RF-26)."""
+    if isinstance(etiqueta, rx.Var):
+        return etiqueta == "NFPA 704"
+    return str(etiqueta) == "NFPA 704"
+
+
+def _bloque_detalle(
+    bloque: Any,
+    nfpa_salud: Any = None,
+    nfpa_inflamabilidad: Any = None,
+    nfpa_reactividad: Any = None,
+    nfpa_especifico: Any = None,
+) -> rx.Component:
+    """Un bloque etiqueta/valor dentro de su sección (RF-8, RF-39, RF-40).
+
+    «Fórmula», «Etiqueta» y «Código» muestran solo su valor literal en
+    monoespaciada (RF-6); el bloque «NFPA 704» muestra el indicador uniforme
+    de cuatro bloques de 20×20 px (RF-26, RF-27). El resto de valores y todas
+    las etiquetas usan la sans-serif del sistema.
+    """
+    etiqueta = bloque[0]
+    valor = bloque[1]
+    es_mono = _es_etiqueta_mono(etiqueta)
+    contenido_valor = _elegir(
+        _es_bloque_nfpa(etiqueta),
+        nfpa_badge(
+            nfpa_salud,
+            nfpa_inflamabilidad,
+            nfpa_reactividad,
+            nfpa_especifico,
+        ),
+        rx.el.span(
+            valor,
+            class_name="ficha-valor",
+            style={
+                "font_family": _elegir(es_mono, _TEMA_FUENTE_MONO, "inherit"),
+                "min_width": "0",
+                "overflow_wrap": "anywhere",
+                "word_break": "break-word",
+            },
+        ),
+    )
     return rx.el.div(
         rx.el.dt(
-            bloque[0],
+            etiqueta,
             style={
                 "margin": "0",
                 "color": _TEMA_TEXTO_SECUNDARIO,
-                "font_size": "0.75rem",
-                "font_weight": "600",
+                "font_size": "var(--tema-texto-nivel-4, 12px)",
+                "font_weight": "var(--tema-peso-medio, 500)",
                 "line_height": "1.25",
                 "min_width": "0",
                 "overflow_wrap": "anywhere",
             },
         ),
         rx.el.dd(
-            bloque[1],
+            contenido_valor,
             style={
                 "margin": "0",
                 "color": _TEMA_TEXTO_PRINCIPAL,
-                "font_size": "0.9375rem",
-                "font_weight": "500",
+                "font_size": "var(--tema-texto-nivel-3, 14px)",
+                "font_weight": "var(--tema-peso-medio, 500)",
                 "line_height": "1.35",
                 "min_width": "0",
                 "overflow_wrap": "anywhere",
                 "word_break": "break-word",
             },
         ),
+        class_name="ficha-bloque",
         style={
             "display": "flex",
             "flex_direction": "column",
-            "gap": "0.15rem",
+            "gap": "var(--tema-espaciado-8, 8px)",
             "min_width": "0",
-            "padding": "0.4rem 0",
+            "padding": "var(--tema-espaciado-8, 8px) 0",
+            "border_bottom": f"1px solid {_TEMA_BORDE}",
             "overflow_wrap": "anywhere",
         },
     )
 
 
-def _seccion_detalle(seccion: Any, alerta: Any) -> rx.Component:
+def _aviso_responsable(aviso: Any) -> rx.Component:
+    """Aviso enfocable dentro de la ficha cuando falta responsable (RF-17, RF-20)."""
+    return _elegir(
+        aviso,
+        rx.el.div(
+            aviso,
+            id="ficha-aviso-responsable",
+            role="alert",
+            tab_index=0,
+            class_name="ficha-aviso-responsable",
+            style={
+                "padding": "var(--tema-espaciado-8, 8px) var(--tema-espaciado-12, 12px)",
+                "border": "1px solid var(--tema-estado-error-borde, #B91C1C)",
+                "border_radius": "var(--tema-radio-control, 6px)",
+                "background_color": "var(--tema-estado-error-fondo, #FEF2F2)",
+                "color": "var(--tema-estado-error-texto, #7F1D1D)",
+                "font_size": "var(--tema-texto-nivel-3, 14px)",
+                "font_weight": "var(--tema-peso-medio, 500)",
+                "min_width": "0",
+                "overflow_wrap": "anywhere",
+            },
+        ),
+        rx.fragment(),
+    )
+
+
+def _seccion_detalle(
+    seccion: Any,
+    alerta: Any,
+    nfpa_salud: Any = None,
+    nfpa_inflamabilidad: Any = None,
+    nfpa_reactividad: Any = None,
+    nfpa_especifico: Any = None,
+) -> rx.Component:
     """Sección de la ficha con rótulo y, si procede, la alerta de stock (RF-8)."""
     contenido_alerta = (
         _elegir(
@@ -122,8 +252,8 @@ def _seccion_detalle(seccion: Any, alerta: Any) -> rx.Component:
             style={
                 "margin": "0",
                 "color": _TEMA_TEXTO_PRINCIPAL,
-                "font_size": "0.875rem",
-                "font_weight": "700",
+                "font_size": "var(--tema-texto-nivel-4, 12px)",
+                "font_weight": "var(--tema-peso-medio, 500)",
                 "line_height": "1.3",
                 "min_width": "0",
                 "overflow_wrap": "anywhere",
@@ -131,23 +261,123 @@ def _seccion_detalle(seccion: Any, alerta: Any) -> rx.Component:
         ),
         contenido_alerta,
         rx.el.dl(
-            rx.foreach(seccion["bloques"], _bloque_detalle),
+            rx.foreach(
+                seccion["bloques"],
+                lambda bloque: _bloque_detalle(
+                    bloque,
+                    nfpa_salud,
+                    nfpa_inflamabilidad,
+                    nfpa_reactividad,
+                    nfpa_especifico,
+                ),
+            ),
+            class_name="ficha-cuadricula",
             style={
                 "display": "grid",
-                "grid_template_columns": "repeat(auto-fit, minmax(min(100%, 13rem), 1fr))",
-                "column_gap": "1rem",
+                "grid_template_columns": "repeat(2, minmax(0, 1fr))",
+                "column_gap": "var(--tema-espaciado-24, 24px)",
+                "row_gap": "var(--tema-espaciado-8, 8px)",
                 "margin": "0",
                 "width": "100%",
                 "min_width": "0",
             },
         ),
+        class_name="ficha-seccion",
         style={
             "display": "flex",
             "flex_direction": "column",
-            "gap": "0.35rem",
+            "gap": "var(--tema-espaciado-8, 8px)",
             "min_width": "0",
-            "padding": "0.75rem 0",
-            "border_bottom": f"1px solid {_TEMA_BORDE}",
+            "padding": "var(--tema-espaciado-12, 12px) 0",
+        },
+    )
+
+
+def _es_etiqueta_nombre(etiqueta: Any) -> Any:
+    if isinstance(etiqueta, rx.Var):
+        limpio = etiqueta.to_string(use_json=False).strip()
+        return (limpio == "Nombre") | (limpio == "Título")
+    return str(etiqueta) in ("Nombre", "Título")
+
+
+def _item_resumen(item: Any) -> rx.Component:
+    """Un dato del resumen rápido con su tipografía y alerta si aplica (RF-28)."""
+    es_nombre = _es_etiqueta_nombre(item["etiqueta"])
+    insignia = _elegir(
+        item["alerta"],
+        alerta_stock(item["alerta"]),
+        rx.fragment(),
+    )
+    return rx.el.div(
+        rx.el.span(
+            item["etiqueta"],
+            class_name="ficha-resumen-etiqueta",
+            style={
+                "color": _TEMA_TEXTO_SECUNDARIO,
+                "font_size": "var(--tema-texto-nivel-4, 12px)",
+                "font_weight": "var(--tema-peso-medio, 500)",
+                "line_height": "1.25",
+                "min_width": "0",
+                "overflow_wrap": "anywhere",
+            },
+        ),
+        rx.el.div(
+            rx.el.span(
+                item["valor"],
+                class_name="ficha-resumen-valor",
+                style={
+                    "color": _TEMA_TEXTO_PRINCIPAL,
+                    "font_size": _elegir(
+                        es_nombre,
+                        "var(--tema-texto-nivel-1, 22px)",
+                        "var(--tema-texto-nivel-3, 14px)",
+                    ),
+                    "font_weight": _elegir(
+                        es_nombre,
+                        "var(--tema-peso-semi, 600)",
+                        "var(--tema-peso-medio, 500)",
+                    ),
+                    "font_family": _elegir(item["mono"], _TEMA_FUENTE_MONO, "inherit"),
+                    "letter_spacing": _elegir(es_nombre, "-0.02em", "normal"),
+                    "font_variant_numeric": _elegir(
+                        item["tabular"], "tabular-nums", "normal"
+                    ),
+                    "line_height": "1.25",
+                    "min_width": "0",
+                    "overflow_wrap": "anywhere",
+                },
+            ),
+            insignia,
+            style={
+                "display": "flex",
+                "align_items": "center",
+                "flex_wrap": "wrap",
+                "gap": "var(--tema-espaciado-8, 8px)",
+                "min_width": "0",
+            },
+        ),
+        class_name="ficha-resumen-item",
+        style={
+            "display": "flex",
+            "flex_direction": "column",
+            "gap": "var(--tema-espaciado-8, 8px)",
+            "min_width": "0",
+        },
+    )
+
+
+def _resumen_rapido(resumen: Any) -> rx.Component:
+    """Franja inicial de resumen rápido de la ficha (RF-28, RF-29)."""
+    return rx.el.div(
+        rx.foreach(resumen, _item_resumen),
+        class_name="ficha-resumen",
+        style={
+            "display": "flex",
+            "flex_direction": "column",
+            "gap": "var(--tema-espaciado-12, 12px)",
+            "width": "100%",
+            "min_width": "0",
+            "padding_bottom": "var(--tema-espaciado-12, 12px)",
         },
     )
 
@@ -167,16 +397,16 @@ def _boton_accion(
         on_click=on_click,
         custom_attrs={"aria-label": etiqueta},
         style={
-            "min_height": "2.75rem",
+            "min_height": "var(--tema-altura-control-escritorio, 36px)",
             "min_width": "2.75rem",
-            "padding": "0.5rem 1rem",
+            "padding": "var(--tema-espaciado-8, 8px) var(--tema-espaciado-16, 16px)",
             "border": f"1px solid {_TEMA_BORDE_FUERTE}",
-            "border_radius": "8px",
+            "border_radius": "var(--tema-radio-control, 6px)",
             "background_color": _TEMA_SUPERFICIE,
             "color": _TEMA_TEXTO_PRINCIPAL,
             "font_family": "inherit",
-            "font_size": "0.875rem",
-            "font_weight": "600",
+            "font_size": "var(--tema-texto-nivel-3, 14px)",
+            "font_weight": "var(--tema-peso-medio, 500)",
             "cursor": "pointer",
         },
     )
@@ -192,6 +422,12 @@ def ficha_detalle(
     on_open_change: Any,
     id_foco: Any = None,
     alerta: Any = None,
+    resumen: Any = None,
+    aviso: Any = None,
+    nfpa_salud: Any = None,
+    nfpa_inflamabilidad: Any = None,
+    nfpa_reactividad: Any = None,
+    nfpa_especifico: Any = None,
     contenido_editar: Any = None,
     contenido_descontar: Any = None,
     on_editar: Any = None,
@@ -215,6 +451,13 @@ def ficha_detalle(
         id_foco: Identificador DOM de la fila que abrió la ficha; si se indica,
             al cerrarse se devuelve el foco a ese elemento.
         alerta: Estado de alerta de stock (`"stock_bajo"`, `"agotado"` o `None`).
+        resumen: Items del resumen rápido devueltos por
+            `formato.resumen_rapido_ficha` (nombre, fórmula y stock o título y
+            campo secundario).
+        aviso: Mensaje opcional en español dentro de la ficha (p. ej. falta de
+            responsable al bloquear una escritura), anunciado con `role="alert"`.
+        nfpa_salud / nfpa_inflamabilidad / nfpa_reactividad / nfpa_especifico:
+            Valores NFPA 704 del registro para el indicador uniforme de la ficha.
         contenido_editar: Contenido alternativo del modo edición en la misma raíz.
         contenido_descontar: Contenido alternativo del modo descuento.
         on_editar: Handler opcional del botón «Editar».
@@ -240,7 +483,7 @@ def ficha_detalle(
             "overflow_x": "hidden",
             "overflow_wrap": "anywhere",
             "box_sizing": "border-box",
-            "padding": "1rem",
+            "padding": "var(--tema-espaciado-24, 24px)",
             "border": "1px solid",
             "border_color": _TEMA_BORDE,
             "background_color": _TEMA_SUPERFICIE,
@@ -282,9 +525,18 @@ def ficha_detalle(
         )
 
     def _seccion_con_alerta(seccion: Any) -> rx.Component:
-        return _seccion_detalle(seccion, alerta)
+        return _seccion_detalle(
+            seccion,
+            alerta,
+            nfpa_salud,
+            nfpa_inflamabilidad,
+            nfpa_reactividad,
+            nfpa_especifico,
+        )
 
     cuerpo_detalle = rx.el.div(
+        _aviso_responsable(aviso),
+        _resumen_rapido(resumen) if resumen is not None else rx.fragment(),
         (
             rx.foreach(secciones, _seccion_con_alerta)
             if secciones is not None
@@ -298,11 +550,11 @@ def ficha_detalle(
                         "display": "flex",
                         "justify_content": "flex-end",
                         "align_items": "center",
-                        "gap": "0.5rem",
+                        "gap": "var(--tema-espaciado-8, 8px)",
                         "flex_wrap": "wrap",
                         "width": "100%",
                         "min_width": "0",
-                        "margin_top": "0.75rem",
+                        "margin_top": "var(--tema-espaciado-12, 12px)",
                     },
                 )
             ]
@@ -347,8 +599,9 @@ def ficha_detalle(
                     style={
                         "margin": "0",
                         "color": _TEMA_TEXTO_PRINCIPAL,
-                        "font_size": "1.0625rem",
-                        "font_weight": "700",
+                        "font_size": "var(--tema-texto-nivel-1, 22px)",
+                        "font_weight": "var(--tema-peso-semi, 600)",
+                        "letter_spacing": "-0.02em",
                         "line_height": "1.3",
                         "min_width": "0",
                         "overflow_wrap": "anywhere",
@@ -361,18 +614,18 @@ def ficha_detalle(
                         class_name="ficha-cerrar",
                         custom_attrs={"aria-label": "Cerrar ficha de detalle"},
                         style={
-                            "min_height": "2.75rem",
+                            "min_height": "var(--tema-altura-control-escritorio, 36px)",
                             "min_width": "2.75rem",
                             "flex_shrink": 0,
-                            "padding": "0.5rem 0.9rem",
+                            "padding": "var(--tema-espaciado-8, 8px) var(--tema-espaciado-16, 16px)",
                             "border": "1px solid",
                             "border_color": _TEMA_BORDE_FUERTE,
-                            "border_radius": "8px",
+                            "border_radius": "var(--tema-radio-control, 6px)",
                             "background_color": _TEMA_SUPERFICIE,
                             "color": _TEMA_TEXTO_PRINCIPAL,
                             "font_family": "inherit",
-                            "font_size": "0.875rem",
-                            "font_weight": "600",
+                            "font_size": "var(--tema-texto-nivel-3, 14px)",
+                            "font_weight": "var(--tema-peso-medio, 500)",
                             "cursor": "pointer",
                         },
                     )
@@ -381,10 +634,10 @@ def ficha_detalle(
                     "display": "flex",
                     "align_items": "flex-start",
                     "justify_content": "space-between",
-                    "gap": "0.75rem",
+                    "gap": "var(--tema-espaciado-12, 12px)",
                     "width": "100%",
                     "min_width": "0",
-                    "margin_bottom": "0.25rem",
+                    "margin_bottom": "var(--tema-espaciado-8, 8px)",
                 },
             ),
             cuerpo,

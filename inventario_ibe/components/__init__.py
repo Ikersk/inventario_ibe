@@ -51,15 +51,6 @@ from inventario_ibe.components.importar import ESTILOS_IMPORTAR, importar
 from inventario_ibe.components.kpi import ESTILOS_KPI, tarjeta_kpi
 from inventario_ibe.components.marca import marca
 from inventario_ibe.components.nfpa_badge import nfpa_badge
-from inventario_ibe.components.selector_responsable import (
-    ESTILOS_SELECTOR_RESPONSABLE,
-    selector_responsable,
-)
-from inventario_ibe.components.selector_tema import (
-    ESTILOS_SELECTOR_TEMA,
-    fijar_modo,
-    selector_tema,
-)
 
 __all__ = [
     "ColumnaTabla",
@@ -74,8 +65,6 @@ __all__ = [
     "ESTILOS_HISTORIAL",
     "ESTILOS_IMPORTAR",
     "ESTILOS_KPI",
-    "ESTILOS_SELECTOR_RESPONSABLE",
-    "ESTILOS_SELECTOR_TEMA",
     "alerta_stock",
     "barra_busqueda",
     "boton_limpiar_filtros",
@@ -88,7 +77,6 @@ __all__ = [
     "esqueleto_inventario",
     "extensible_select",
     "ficha_detalle",
-    "fijar_modo",
     "formulario_biblioteca",
     "formulario_reactivo",
     "grupo_interruptores",
@@ -98,8 +86,6 @@ __all__ = [
     "interruptor_solo_stock_bajo",
     "marca",
     "nfpa_badge",
-    "selector_responsable",
-    "selector_tema",
     "selector_ubicacion",
     "tarjeta_kpi",
 ]

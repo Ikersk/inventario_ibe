@@ -205,6 +205,86 @@ def test_matriz_rnf2_superficie_tarjeta_texto(modo: str) -> None:
 
 
 @pytest.mark.parametrize("modo", ["light", "dark"])
+def test_matriz_rnf2_nivel4_sobre_fondos(modo: str) -> None:
+    """RNF-2 (006): texto de nivel 4 (encabezados y metadatos) sobre fondos."""
+    tokens = tema.tokens_de(modo)
+    for primer_plano in ("texto_secundario", "texto_atenuado"):
+        for fondo in ("fondo_pagina", "superficie"):
+            _afirmar(
+                tokens[primer_plano],
+                tokens[fondo],
+                UMBRAL_TEXTO,
+                f"{modo}: {primer_plano} (nivel 4) sobre {fondo}",
+            )
+
+
+@pytest.mark.parametrize("modo", ["light", "dark"])
+def test_matriz_rnf2_popover_texto_y_divisores(modo: str) -> None:
+    """RNF-2 (006): texto del popover y separadores finos >= 3:1."""
+    tokens = tema.tokens_de(modo)
+    for primer_plano in ("texto_principal", "texto_secundario", "texto_atenuado"):
+        _afirmar(
+            tokens[primer_plano],
+            tokens["portal_fondo"],
+            UMBRAL_TEXTO,
+            f"{modo}: {primer_plano} sobre portal_fondo (popover)",
+        )
+    for fondo in ("fondo_pagina", "superficie", "portal_fondo"):
+        _afirmar(
+            tokens["borde"],
+            tokens[fondo],
+            UMBRAL_COMPONENTE,
+            f"{modo}: borde (divisor fino) frente a {fondo}",
+        )
+
+
+@pytest.mark.parametrize("modo", ["light", "dark"])
+def test_matriz_rnf2_variantes_acento_derivadas(modo: str) -> None:
+    """RNF-2 (006): las variantes derivadas del acento institucional cumplen AA."""
+    from inventario_ibe import branding
+
+    variantes = tema.variantes_acento(branding.ACENTO_INSTITUCIONAL, modo)
+    tokens = tema.tokens_de(modo)
+    _afirmar(
+        variantes["texto_sobre_acento"],
+        variantes["acento"],
+        UMBRAL_TEXTO,
+        f"{modo}: texto_sobre_acento sobre acento (marca)",
+    )
+    _afirmar(
+        variantes["acento_fuerte"],
+        variantes["acento_suave"],
+        UMBRAL_TEXTO,
+        f"{modo}: acento_fuerte sobre acento_suave (marca)",
+    )
+    _afirmar(
+        tokens["texto_principal"],
+        variantes["acento_suave"],
+        UMBRAL_TEXTO,
+        f"{modo}: texto_principal sobre acento_suave (marca)",
+    )
+    for fondo in ("fondo_pagina", "superficie", "superficie_tarjeta"):
+        _afirmar(
+            variantes["acento"],
+            tokens[fondo],
+            UMBRAL_COMPONENTE,
+            f"{modo}: acento de marca frente a {fondo}",
+        )
+        _afirmar(
+            variantes["anillo_foco"],
+            tokens[fondo],
+            UMBRAL_COMPONENTE,
+            f"{modo}: anillo_foco de marca frente a {fondo}",
+        )
+    _afirmar(
+        variantes["anillo_foco"],
+        variantes["acento_suave"],
+        UMBRAL_COMPONENTE,
+        f"{modo}: anillo_foco sobre acento_suave (marca)",
+    )
+
+
+@pytest.mark.parametrize("modo", ["light", "dark"])
 def test_matriz_rnf2_superficie_tarjeta_componentes(modo: str) -> None:
     tokens = tema.tokens_de(modo)
     for color in ("acento", "borde_fuerte", "anillo_foco"):

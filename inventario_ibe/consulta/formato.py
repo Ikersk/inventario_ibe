@@ -12,6 +12,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from decimal import Decimal
 
+from inventario_ibe.gestion.alertas import estado_alerta
+
 SIN_DATO = "Sin dato"
 AUSENTE = "—"
 SEPARADOR_BLOQUE = " · "
@@ -25,6 +27,14 @@ TITULO_OBSERVACIONES = "Observaciones"
 _ETIQUETAS_IDENTIFICACION = frozenset(
     {"Nombre", "Fórmula", "Categoría", "Marca", "Etiqueta", "Estado físico"}
 )
+
+#: Etiquetas cuyo valor literal es texto de máquina y se muestra en monoespaciada (RF-6).
+ETIQUETAS_VALOR_MONO = frozenset({"Fórmula", "Etiqueta", "Código"})
+
+
+def es_valor_mono(etiqueta: str) -> bool:
+    """Indica si el valor literal de un bloque debe verse en monoespaciada (RF-6)."""
+    return etiqueta in ETIQUETAS_VALOR_MONO
 _ETIQUETAS_STOCK_UBICACION = frozenset(
     {
         "Zona",
@@ -167,13 +177,13 @@ def formatear_concentracion(
 
 
 def recortar_peligro_especifico(texto: str | None) -> str:
-    """Recorta el peligro específico del cuadro NFPA a 4 caracteres + `…` (RF-35)."""
+    """Recorta el peligro específico del cuadro NFPA a 2 caracteres sin elipsis (RF-26)."""
     limpio = texto.strip() if texto is not None else ""
     if not limpio:
         return AUSENTE
-    if len(limpio) <= 4:
+    if len(limpio) <= 2:
         return limpio
-    return f"{limpio[:4]}…"
+    return limpio[:2]
 
 
 def descripcion_nfpa_accesible(
@@ -182,16 +192,16 @@ def descripcion_nfpa_accesible(
     reactividad: int | None,
     especifico: str | None,
 ) -> str:
-    """Descripción accesible de los cuatro campos NFPA (RF-36)."""
+    """Descripción accesible con «·» y «Específico» condicional (RF-27)."""
+    partes = [
+        f"Salud: {_nivel_nfpa_accesible(salud)}",
+        f"Inflamabilidad: {_nivel_nfpa_accesible(inflamabilidad)}",
+        f"Reactividad: {_nivel_nfpa_accesible(reactividad)}",
+    ]
     valor_especifico = especifico.strip() if especifico is not None else ""
-    if not valor_especifico:
-        valor_especifico = "sin dato"
-    return (
-        f"Salud: {_nivel_nfpa_accesible(salud)}; "
-        f"Inflamabilidad: {_nivel_nfpa_accesible(inflamabilidad)}; "
-        f"Reactividad: {_nivel_nfpa_accesible(reactividad)}; "
-        f"Peligro específico: {valor_especifico}"
-    )
+    if valor_especifico:
+        partes.append(f"Específico: {valor_especifico}")
+    return " · ".join(partes)
 
 
 def formatear_estado_prestamo(estado: str | None) -> str:
@@ -340,6 +350,96 @@ def secciones_detalle_biblioteca(
         }
     ]
 
+
+
+def resumen_rapido_ficha(
+    registro: Mapping[str, object],
+    origen: str,
+) -> list[dict[str, object]]:
+    """Datos clave de la ficha para la franja de resumen rápido (RF-28, RF-29).
+
+    Devuelve items ``{etiqueta, valor, mono, tabular, alerta}``. En reactivos
+    incluye nombre, fórmula (solo si existe, en monoespaciada) y stock con
+    cifras tabulares y su estado de alerta solo si aplica; no incluye ningún
+    indicador NFPA. En registros bibliográficos degrada a título y al campo
+    secundario que exista (autor o, en su defecto, categoría), sin fórmula,
+    stock ni insignia.
+    """
+    if origen == "biblioteca":
+        titulo_item: dict[str, object] = {
+            "etiqueta": "Título",
+            "valor": _texto_o_ausente(registro.get("titulo")),
+            "mono": False,
+            "tabular": False,
+            "alerta": None,
+        }
+        resumen = [titulo_item]
+        if _tiene_valor(registro.get("autor")):
+            resumen.append(
+                {
+                    "etiqueta": "Autor",
+                    "valor": _texto_o_ausente(registro.get("autor")),
+                    "mono": False,
+                    "tabular": False,
+                    "alerta": None,
+                }
+            )
+        elif _tiene_valor(registro.get("categoria")):
+            resumen.append(
+                {
+                    "etiqueta": "Categoría",
+                    "valor": _texto_o_ausente(registro.get("categoria")),
+                    "mono": False,
+                    "tabular": False,
+                    "alerta": None,
+                }
+            )
+        return resumen
+
+    resumen = [
+        {
+            "etiqueta": "Nombre",
+            "valor": _texto_o_ausente(registro.get("nombre")),
+            "mono": False,
+            "tabular": False,
+            "alerta": None,
+        }
+    ]
+    formula = registro.get("formula")
+    if _tiene_valor(formula):
+        resumen.append(
+            {
+                "etiqueta": "Fórmula",
+                "valor": str(formula).strip(),
+                "mono": True,
+                "tabular": False,
+                "alerta": None,
+            }
+        )
+    cantidad = registro.get("cantidad")
+    cantidad_valor = (
+        cantidad
+        if isinstance(cantidad, (int, float)) and not isinstance(cantidad, bool)
+        else None
+    )
+    unidad = registro.get("unidad")
+    unidad_valor = unidad if isinstance(unidad, str) else None
+    envases = registro.get("nro_envases")
+    envases_valor = (
+        envases
+        if isinstance(envases, int) and not isinstance(envases, bool)
+        else None
+    )
+    resumen.append(
+        {
+            "etiqueta": "Stock",
+            "valor": formatear_stock(cantidad_valor, unidad_valor, envases_valor),
+            "mono": False,
+            "tabular": True,
+            "alerta": estado_alerta(registro),
+        }
+    )
+    return resumen
 
 def resumen_rango(inicio: int, fin: int, total: int) -> str:
     """Redacción única de paginación: «Mostrando X–Y de N» o «0 resultados» (RF-14)."""
