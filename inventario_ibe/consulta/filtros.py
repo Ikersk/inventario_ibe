@@ -12,6 +12,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from math import ceil
 
+from inventario_ibe.consulta.formato import resumen_rango
 from inventario_ibe.consulta.normalizacion import (
     clave_orden,
     coincide_busqueda,
@@ -231,7 +232,7 @@ def paginar(
             total=0,
             inicio=0,
             fin=0,
-            resumen="0 resultados",
+            resumen=resumen_rango(0, 0, 0),
             hay_anterior=False,
             hay_siguiente=False,
         )
@@ -247,7 +248,7 @@ def paginar(
         total=total,
         inicio=inicio + 1,
         fin=inicio + len(filas),
-        resumen=f"Mostrando {inicio + 1}–{inicio + len(filas)} de {total}",
+        resumen=resumen_rango(inicio + 1, inicio + len(filas), total),
         hay_anterior=pagina_ajustada > 1,
         hay_siguiente=pagina_ajustada < total_paginas,
     )

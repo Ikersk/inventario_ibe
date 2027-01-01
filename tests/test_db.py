@@ -4,6 +4,9 @@ Todas las pruebas trabajan sobre una base de datos temporal para no tocar
 `data/inventario.db`.
 """
 
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 from sqlalchemy import text
@@ -97,6 +100,42 @@ def test_ruta_bd_por_defecto_apunta_a_data() -> None:
     assert RUTA_BD_POR_DEFECTO.name == "inventario.db"
     assert RUTA_BD_POR_DEFECTO.parent.name == "data"
     assert ruta_bd().parent.is_dir()
+
+
+def test_ruta_bd_por_defecto_respeta_variable_entorno(tmp_path: Path) -> None:
+    ruta = tmp_path / "bd_entorno.db"
+    entorno = {**os.environ, "INVENTARIO_BD": str(ruta)}
+    resultado = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from inventario_ibe.db import RUTA_BD_POR_DEFECTO; "
+            "print(RUTA_BD_POR_DEFECTO)",
+        ],
+        cwd=Path(__file__).resolve().parent.parent,
+        env=entorno,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert resultado.stdout.strip() == str(ruta)
+
+
+def test_rxconfig_excluye_data_del_hot_reload_definido() -> None:
+    fuente = (Path(__file__).resolve().parent.parent / "rxconfig.py").read_text(
+        encoding="utf-8"
+    )
+    for fragmento in (
+        "REFLEX_HOT_RELOAD_EXCLUDE_PATHS",
+        "os.environ.setdefault",
+        "os.pathsep",
+        '"data"',
+        '"specs"',
+        '"tests"',
+        '"docs"',
+        '"scripts"',
+    ):
+        assert fragmento in fuente, f"Falta {fragmento!r} en rxconfig.py"
 
 
 def test_session_local_ligada_al_motor_compartido() -> None:

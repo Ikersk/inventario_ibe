@@ -1,9 +1,10 @@
 """Diálogo modal de confirmación segura (RF-16).
 
 Componente reutilizable y aislado basado en `rx.alert_dialog` de Radix Themes:
-exige una acción explícita antes de confirmar, con botones de cancelar y de
-acción destructiva, Escape y clic fuera cancelan sin cambios. Usa variables CSS
-de la paleta de tema con reserva clara, foco visible y áreas táctiles de 44×44 px.
+exige una acción explícita antes de confirmar, con un botón de cancelación
+secundario y un botón de confirmación primario con tratamiento de peligro
+(relleno rojo), Escape y clic fuera cancelan sin cambios. Usa variables CSS de
+la paleta de tema con reserva clara, foco visible y áreas táctiles de 44×44 px.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ _VAR_TEXTO_SECUNDARIO = "var(--tema-texto-secundario, #4B5563)"
 _VAR_BORDE = "var(--tema-borde, #D1D5DB)"
 _VAR_BORDE_FUERTE = "var(--tema-borde-fuerte, #6B7280)"
 _VAR_ANILLO_FOCO = "var(--tema-anillo-foco, #1D4ED8)"
+_VAR_TEXTO_SOBRE_ACENTO = "var(--tema-texto-sobre-acento, #FFFFFF)"
 _VAR_ERROR_FONDO = "var(--tema-alerta-rojo-fondo, #FEE2E2)"
 _VAR_ERROR_BORDE = "var(--tema-alerta-rojo-borde, #B91C1C)"
 _VAR_ERROR_TEXTO = "var(--tema-alerta-rojo-texto, #7F1D1D)"
@@ -155,8 +157,8 @@ def dialogo_confirmacion(
                             "padding": "0.5rem 1rem",
                             "border": f"1px solid {_VAR_ERROR_BORDE}",
                             "border_radius": "8px",
-                            "background_color": _VAR_ERROR_FONDO,
-                            "color": _VAR_ERROR_TEXTO,
+                            "background_color": _VAR_ERROR_BORDE,
+                            "color": _VAR_TEXTO_SOBRE_ACENTO,
                             "font_family": "inherit",
                             "font_size": "0.875rem",
                             "font_weight": "700",

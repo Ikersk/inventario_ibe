@@ -234,14 +234,14 @@ assert resultado["hay_siguiente"] is True
 assert len(h.historial_filas_vista) == 25
 assert h.pagina_historial == 1
 assert h.total_paginas_historial == 2
-assert h.resumen_historial.startswith("Mostrando 1–25 de 30")
+assert h.resumen_historial == "Mostrando 1–25 de 30"
 
 # Orden de la más reciente a la más antigua y formato legible en español.
 primera = h.historial_filas_vista[0]
 assert primera["fecha_hora"] == "01/01/2026 12:29:00"
 assert primera["responsable"] == "Beto"
 assert primera["tipo_accion"] == "importación"
-assert primera["registro"] == "Sin dato"
+assert primera["registro"] == "—"
 assert primera["impacto"] == "Impacto de prueba 29"
 segunda = h.historial_filas_vista[1]
 assert segunda["fecha_hora"] == "01/01/2026 12:28:00"
@@ -252,6 +252,7 @@ assert h.historial_filas_vista[2]["registro"] == "Material bibliográfico: Libro
 # Paginación: avanzar, retroceder y acotar páginas.
 h.h_siguiente()
 assert h.pagina_historial == 2
+assert h.resumen_historial == "Mostrando 26–30 de 30"
 resultado_pagina_2 = h.resultado_historial
 assert resultado_pagina_2["hay_anterior"] is True
 assert resultado_pagina_2["hay_siguiente"] is False
@@ -308,6 +309,7 @@ assert resultado["filas"] == []
 assert resultado["total"] == 0
 assert resultado["total_paginas"] == 1
 assert resultado["resumen"] == "0 resultados"
+assert h.resumen_historial == "0 resultados"
 assert h.historial_filas_vista == []
 print("gestion-historial-vacio-ok")
 """
@@ -388,7 +390,7 @@ s.agregar_responsable()
 assert s.responsable_activo == "Ana Pérez"
 assert s.responsable_error is None
 
-# Abrir «+ Nuevo» de reactivo.
+# Abrir «Nuevo» de reactivo.
 s.abrir_formulario_nuevo("reactivos")
 assert s.formulario_abierto is True
 assert s.formulario_modo == "crear"
@@ -488,36 +490,53 @@ with db.fabrica_sesiones()() as sesion:
     assert sesion.scalar(select(func.count()).select_from(Reactivo)) == 2
     assert sesion.scalar(select(func.count()).select_from(HistorialCambio)) == 1
 
-# Edición precargada desde la ficha: valores vigentes y luego edición con diff.
-s.ficha_abierta = True
-s.ficha_id = id_reactivo
-s.ficha_origen = "reactivos"
+# Edición precargada desde la ficha: misma raíz modal y título accesible nuevo.
+s.abrir_ficha(id_reactivo, "reactivos")
+assert s.ficha_titulo_accesible == "Reactivo existente"
 s.abrir_formulario_editar()
-assert s.formulario_abierto is True
+assert s.formulario_abierto is False
+assert s.ficha_abierta is True
+assert s.ficha_modo == "editar"
+assert s.ficha_titulo_accesible == "Editar reactivo"
 assert s.formulario_modo == "editar"
 assert s.formulario_origen == "reactivos"
 assert s.formulario_id == id_reactivo
 assert s.formulario_campos["nombre"] == "Reactivo existente"
 assert s.formulario_campos["cantidad"] == "5"
 assert s.formulario_campos["stock_minimo"] == "1"
-assert s.ficha_abierta is False
 
-# Guardar sin cambios no escribe ni bitacora y cierra sin error.
+# Cancelar la edición recupera la ficha en detalle sin cerrarla.
+s.cancelar_accion()
+assert s.formulario_abierto is False
+assert s.formulario_errores == {}
+assert s.ficha_abierta is True
+assert s.ficha_modo == "detalle"
+assert s.ficha_titulo_accesible == "Reactivo existente"
+
+# Guardar sin cambios no escribe ni bitacora y cierra la ficha completa.
+s.abrir_formulario_editar()
+assert s.ficha_modo == "editar"
+assert s.formulario_abierto is False
 s.guardar_formulario()
 assert s.formulario_abierto is False
+assert s.ficha_abierta is False
+assert s.ficha_modo == "detalle"
 assert s.formulario_errores == {}
 with db.fabrica_sesiones()() as sesion:
     assert sesion.scalar(select(func.count()).select_from(HistorialCambio)) == 1
 
 # Edición con cambios.
-s.ficha_abierta = True
-s.ficha_id = id_reactivo
-s.ficha_origen = "reactivos"
+s.abrir_ficha(id_reactivo, "reactivos")
 s.abrir_formulario_editar()
+assert s.formulario_abierto is False
+assert s.ficha_abierta is True
+assert s.ficha_modo == "editar"
 s.cambiar_campo_formulario("cantidad", "6,5")
 s.cambiar_campo_formulario("stock_minimo", "")
 s.guardar_formulario()
 assert s.formulario_abierto is False
+assert s.ficha_abierta is False
+assert s.ficha_modo == "detalle"
 assert s.formulario_errores == {}
 assert s.r_zona == "Nevera"
 with db.fabrica_sesiones()() as sesion:
@@ -568,13 +587,52 @@ with db.fabrica_sesiones()() as sesion:
 s.cerrar_formulario()
 assert s.formulario_abierto is False
 
-# La ficha de un reactivo incluye el bloque Stock mínimo con valor o «Sin dato».
-s.ficha_id = id_reactivo
-s.ficha_origen = "reactivos"
-s.ficha_abierta = True
-bloques = {b["etiqueta"]: b["valor"] for b in s.ficha_bloques}
+# La ficha se alimenta de secciones: Identificación siempre y vacías omitidas.
+s.abrir_ficha(id_reactivo, "reactivos")
+secciones = s.ficha_secciones
+assert [seccion["titulo"] for seccion in secciones] == [
+    "Identificación",
+    "Stock y ubicación",
+    "Seguridad NFPA 704",
+    "Observaciones",
+]
+bloques = {
+    etiqueta: valor
+    for seccion in secciones
+    for etiqueta, valor in seccion["bloques"]
+}
 assert bloques["Stock mínimo"] == "Sin dato"
 assert bloques["Nombre"] == "Reactivo existente"
+assert s.ficha_titulo == "Reactivo existente"
+assert s.ficha_titulo_accesible == "Reactivo existente"
+
+# Un reactivo sin observaciones omite esa sección.
+id_nuevo = next(
+    fila["id"] for fila in s.reactivos_datos if fila["nombre"] == "Reactivo nuevo"
+)
+s.abrir_ficha(id_nuevo, "reactivos")
+assert [seccion["titulo"] for seccion in s.ficha_secciones] == [
+    "Identificación",
+    "Stock y ubicación",
+    "Seguridad NFPA 704",
+]
+
+# Biblioteca: una sola sección Identificación y título accesible de material.
+s.abrir_ficha(id_libro, "biblioteca")
+assert [seccion["titulo"] for seccion in s.ficha_secciones] == ["Identificación"]
+assert len(s.ficha_secciones[0]["bloques"]) == 5
+assert s.ficha_titulo == "Libro existente"
+assert s.ficha_titulo_accesible == "Libro existente"
+s.abrir_formulario_editar_ficha()
+assert s.formulario_abierto is False
+assert s.ficha_abierta is True
+assert s.ficha_modo == "editar"
+assert s.ficha_titulo_accesible == "Editar material"
+s.cancelar_accion()
+assert s.ficha_abierta is True
+assert s.ficha_modo == "detalle"
+with db.fabrica_sesiones()() as sesion:
+    assert sesion.scalar(select(func.count()).select_from(HistorialCambio)) == 3
 
 print("gestion-formularios-ok")
 """
@@ -632,11 +690,10 @@ assert len(s.reactivos_datos) == 1
 assert len(s.biblioteca_datos) == 1
 
 # Sin responsable activo no se abre la confirmación de eliminación (RF-4).
-s.ficha_abierta = True
-s.ficha_id = id_reactivo
-s.ficha_origen = "reactivos"
+s.abrir_ficha(id_reactivo, "reactivos")
 s.pedir_eliminacion()
 assert s.eliminacion_abierto is False
+assert s.ficha_abierta is True
 assert "responsable" in (s.responsable_error or "").lower()
 with db.fabrica_sesiones()() as sesion:
     assert sesion.scalar(select(func.count()).select_from(Reactivo)) == 1
@@ -664,21 +721,25 @@ assert s.eliminacion_id == id_reactivo
 assert s.eliminacion_nombre == "Reactivo a eliminar"
 assert "Reactivo a eliminar" in s.eliminacion_mensaje
 assert "definitiva" in s.eliminacion_mensaje.lower()
-assert s.ficha_abierta is True
+assert s.ficha_abierta is False
+assert s.ficha_modo == "detalle"
 
-# Cancelar (o Escape/clic fuera, que cierran el diálogo) no cambia nada.
+# Cancelar (o Escape/clic fuera, que cierran el diálogo) no cambia nada y
+# devuelve a la tabla con la ficha ya cerrada.
 s.cancelar_eliminacion(False)
 assert s.eliminacion_abierto is False
 assert s.eliminacion_id is None
-assert s.ficha_abierta is True
+assert s.ficha_abierta is False
 assert s.total_reactivos == 1
 with db.fabrica_sesiones()() as sesion:
     assert sesion.scalar(select(func.count()).select_from(Reactivo)) == 1
     assert sesion.scalar(select(func.count()).select_from(HistorialCambio)) == 0
 
 # Confirmar elimina, cierra la ficha, conserva filtros y ajusta la página.
+s.abrir_ficha(id_reactivo, "reactivos")
 s.pedir_eliminacion()
 assert s.eliminacion_abierto is True
+assert s.ficha_abierta is False
 s.confirmar_eliminacion()
 assert s.eliminacion_abierto is False
 assert s.eliminacion_id is None
@@ -704,16 +765,17 @@ with db.fabrica_sesiones()() as sesion:
 # Biblioteca: pedir, cancelar y confirmar con instantánea y contador actualizado.
 s.b_categoria = "Química"
 s.b_pagina = 2
-s.ficha_abierta = True
-s.ficha_id = id_libro
-s.ficha_origen = "biblioteca"
+s.abrir_ficha(id_libro, "biblioteca")
 s.pedir_eliminacion()
 assert s.eliminacion_abierto is True
 assert s.eliminacion_id == id_libro
 assert s.eliminacion_nombre == "Libro a eliminar"
 assert "Libro a eliminar" in s.eliminacion_mensaje
+assert s.ficha_abierta is False
 s.cancelar_eliminacion()
 assert s.total_biblioteca == 1
+assert s.ficha_abierta is False
+s.abrir_ficha(id_libro, "biblioteca")
 s.pedir_eliminacion()
 s.confirmar_eliminacion()
 assert s.eliminacion_abierto is False
@@ -799,19 +861,22 @@ assert len(s.reactivos_datos) == 2
 assert len(s.biblioteca_datos) == 1
 
 # Sin responsable no se abre el descuento (RF-4).
-s.ficha_abierta = True
-s.ficha_id = id_reactivo
-s.ficha_origen = "reactivos"
+s.abrir_ficha(id_reactivo, "reactivos")
 s.abrir_descuento()
 assert s.descuento_abierto is False
+assert s.ficha_abierta is True
+assert s.ficha_modo == "detalle"
 assert "responsable" in (s.responsable_error or "").lower()
 
-# Con responsable se abre el diálogo con unidad y cantidad disponible visibles.
+# Con responsable el descuento reemplaza el contenido de la misma ficha.
 s.responsable_entrada = "Ana Pérez"
 s.agregar_responsable()
 s.r_zona = "Nevera"
 s.abrir_descuento()
-assert s.descuento_abierto is True
+assert s.descuento_abierto is False
+assert s.ficha_abierta is True
+assert s.ficha_modo == "descontar"
+assert s.ficha_titulo_accesible == "Descontar consumo"
 assert s.descuento_id == id_reactivo
 assert s.descuento_unidad == "ml"
 assert s.descuento_cantidad_disponible == 500.0
@@ -830,18 +895,24 @@ assert "menor o igual" in (s.descuento_error or "").lower()
 s.cambiar_cantidad_descuento("0,1")
 assert s.descuento_error is None
 
-# Aplicar descuento válido: actualiza cantidad, bitácora y conserva filtros.
+# Aplicar descuento válido: actualiza cantidad, bitácora, cierra la ficha y conserva filtros.
 s.aplicar_descuento_ui()
 assert s.descuento_abierto is False
 assert s.descuento_error is None
 assert s.descuento_id is None
 assert s.r_zona == "Nevera"
-assert s.ficha_abierta is True
+assert s.ficha_abierta is False
+assert s.ficha_modo == "detalle"
 fila_actual = next(
     fila for fila in s.reactivos_datos if fila["id"] == id_reactivo
 )
 assert fila_actual["cantidad"] == 499.9
-bloques = {b["etiqueta"]: b["valor"] for b in s.ficha_bloques}
+s.abrir_ficha(id_reactivo, "reactivos")
+bloques = {
+    etiqueta: valor
+    for seccion in s.ficha_secciones
+    for etiqueta, valor in seccion["bloques"]
+}
 assert bloques["Cantidad"] == "499.9"
 
 with db.fabrica_sesiones()() as sesion:
@@ -857,33 +928,41 @@ with db.fabrica_sesiones()() as sesion:
     assert "Cantidad descontada: 0.1 ml" in entrada.impacto
     assert "Cantidad resultante: 499.9 ml" in entrada.impacto
 
-# Exceso al aplicar: rechazo con disponible, sin escribir y sin cerrar el diálogo.
+# Exceso al aplicar: rechazo con disponible, sin escribir y sin cerrar la ficha.
 s.abrir_descuento()
+assert s.ficha_modo == "descontar"
 s.cambiar_cantidad_descuento("1000")
 s.aplicar_descuento_ui()
-assert s.descuento_abierto is True
+assert s.descuento_abierto is False
+assert s.ficha_abierta is True
+assert s.ficha_modo == "descontar"
 assert "499.9" in (s.descuento_error or "")
 assert "disponible" in (s.descuento_error or "").lower()
 with db.fabrica_sesiones()() as sesion:
     assert sesion.get(Reactivo, id_reactivo).cantidad == 499.9
     assert sesion.scalar(select(func.count()).select_from(HistorialCambio)) == 1
 
-# Cancelar (o Escape/clic fuera) no cambia nada.
+# Cancelar (o Escape/clic fuera) vuelve a la ficha en detalle sin cambios.
 s.cambiar_cantidad_descuento("1")
 s.cancelar_descuento(False)
 assert s.descuento_abierto is False
 assert s.descuento_id is None
 assert s.descuento_error is None
+assert s.ficha_abierta is True
+assert s.ficha_modo == "detalle"
+assert s.ficha_titulo_accesible == "Reactivo con stock"
 with db.fabrica_sesiones()() as sesion:
     assert sesion.get(Reactivo, id_reactivo).cantidad == 499.9
     assert sesion.scalar(select(func.count()).select_from(HistorialCambio)) == 1
 
-# Descuento exacto a 0 deja cantidad 0.
+# Descuento exacto a 0 deja cantidad 0 y cierra la ficha.
 s.abrir_descuento()
 s.cambiar_cantidad_descuento("499,9")
 s.aplicar_descuento_ui()
 assert s.descuento_abierto is False
 assert s.descuento_error is None
+assert s.ficha_abierta is False
+assert s.ficha_modo == "detalle"
 with db.fabrica_sesiones()() as sesion:
     assert sesion.get(Reactivo, id_reactivo).cantidad == 0.0
     entradas = sesion.scalars(
@@ -893,27 +972,32 @@ with db.fabrica_sesiones()() as sesion:
     assert "Cantidad resultante: 0 ml" in entradas[-1].impacto
 
 # Reactivo sin cantidad definida: se indica en español y no permite descontar.
-s.ficha_abierta = True
-s.ficha_id = id_sin_cantidad
-s.ficha_origen = "reactivos"
+s.abrir_ficha(id_sin_cantidad, "reactivos")
 s.abrir_descuento()
+assert s.descuento_abierto is False
+assert s.ficha_abierta is True
+assert s.ficha_modo == "descontar"
 assert s.descuento_error
 assert "cantidad" in s.descuento_error.lower()
 assert "definida" in s.descuento_error.lower() or "asign" in s.descuento_error.lower()
 s.cambiar_cantidad_descuento("1")
 s.aplicar_descuento_ui()
 assert s.descuento_error
+assert s.ficha_abierta is True
+assert s.ficha_modo == "descontar"
 with db.fabrica_sesiones()() as sesion:
     assert sesion.get(Reactivo, id_sin_cantidad).cantidad is None
     assert sesion.scalar(select(func.count()).select_from(HistorialCambio)) == 2
 s.cancelar_descuento()
+assert s.ficha_abierta is True
+assert s.ficha_modo == "detalle"
 
 # Biblioteca no permite abrir descuento.
-s.ficha_abierta = True
-s.ficha_id = id_libro
-s.ficha_origen = "biblioteca"
+s.abrir_ficha(id_libro, "biblioteca")
 s.abrir_descuento()
 assert s.descuento_abierto is False
+assert s.ficha_abierta is True
+assert s.ficha_modo == "detalle"
 
 # Sin responsable activo aplicar tampoco escribe.
 s.ficha_abierta = True
@@ -1009,6 +1093,19 @@ assert estados == {
     "Sin cantidad Nevera": None,
     "Stock minimo cero Nevera": None,
     "Stock bajo Estantes": "stock_bajo",
+}
+
+# NFPA presente precalculado por fila para distinguir datos de ausencia total.
+nfpa_presente = {
+    fila["nombre"]: fila["nfpa_presente"] for fila in s.filas_reactivos_vista
+}
+assert nfpa_presente == {
+    "Agotado Nevera": False,
+    "Stock bajo Nevera": True,
+    "Sin alerta Nevera": False,
+    "Sin cantidad Nevera": False,
+    "Stock minimo cero Nevera": False,
+    "Stock bajo Estantes": False,
 }
 
 # Activar el filtro deja solo reactivos con alerta; KPI y sidebar siguen globales.
@@ -1422,7 +1519,6 @@ def test_selector_responsable_es_accesible_tokenizado_y_usable_en_movil() -> Non
     fuente = ARCHIVO_SELECTOR.read_text(encoding="utf-8")
     for fragmento in (
         "var(--tema-",
-        "aria-live",
         'role="alert"',
         "Responsable activo",
         "Agregar",
@@ -1434,6 +1530,8 @@ def test_selector_responsable_es_accesible_tokenizado_y_usable_en_movil() -> Non
         "z-index: 60",
     ):
         assert fragmento in fuente, f"Falta {fragmento!r} en selector_responsable.py"
+    assert "selector-responsable-estado" not in fuente
+    assert "TEXTO_SIN_SELECCION" not in fuente
     # El componente es aislado: no importa estado, modelos ni datos del inventario.
     arbol = _ast_archivo(ARCHIVO_SELECTOR)
     for nodo in ast.walk(arbol):
@@ -1563,22 +1661,23 @@ def test_componente_historial_es_aislado_tokenizado_y_solo_lectura() -> None:
         "Anterior",
         "Siguiente",
         "No hay movimientos",
-        "Sin dato",
+        "—",
     ):
         assert fragmento in fuente, f"Falta {fragmento!r} en historial.py"
-    for prohibido in ("Editar", "Eliminar", "borrar", "delete"):
+    for prohibido in ("Editar", "Eliminar", "borrar", "delete", "Sin dato", "border-left"):
         assert prohibido not in fuente
     arbol = _ast_archivo(archivo)
+    modulo_permitido = "inventario_ibe.components.data_table_shell"
     for nodo in ast.walk(arbol):
         if isinstance(nodo, ast.ImportFrom) and nodo.module:
-            assert not nodo.module.startswith("inventario_ibe"), (
-                f"historial.py no debe importar {nodo.module}"
-            )
+            assert nodo.module == modulo_permitido or not nodo.module.startswith(
+                "inventario_ibe"
+            ), f"historial.py no debe importar {nodo.module}"
         elif isinstance(nodo, ast.Import):
             for alias in nodo.names:
-                assert not alias.name.startswith("inventario_ibe"), (
-                    f"historial.py no debe importar {alias.name}"
-                )
+                assert alias.name == modulo_permitido or not alias.name.startswith(
+                    "inventario_ibe"
+                ), f"historial.py no debe importar {alias.name}"
 
 
 def test_estado_formularios_flujo_completo_en_bd_temporal(tmp_path: Path) -> None:
@@ -1629,6 +1728,36 @@ def test_estado_define_campos_eventos_y_catalogos_de_formulario() -> None:
         "editar_reactivo",
         "crear_biblioteca",
         "editar_biblioteca",
+    ):
+        assert nombre in fuente
+
+
+def test_estado_ficha_unificada_modos_secciones_y_titulo_accesible() -> None:
+    arbol = _ast_archivo(ARCHIVO_ESTADO)
+    clase = _clase(arbol, "EstadoConsulta")
+    campos = _nombres_asignados(clase)
+    assert {
+        "ficha_abierta",
+        "ficha_origen",
+        "ficha_id",
+        "ficha_modo",
+    } <= campos
+    metodos = _metodos(clase)
+    assert {
+        "abrir_ficha",
+        "cerrar_ficha",
+        "ficha_secciones",
+        "ficha_titulo_accesible",
+        "abrir_formulario_editar_ficha",
+        "abrir_descuento_ficha",
+        "cancelar_accion",
+    } <= metodos
+    fuente = ARCHIVO_ESTADO.read_text(encoding="utf-8")
+    for nombre in (
+        "secciones_detalle_reactivo",
+        "secciones_detalle_biblioteca",
+        "tiene_datos_nfpa",
+        "resumen_rango",
     ):
         assert nombre in fuente
 
@@ -1684,9 +1813,11 @@ def test_paginas_integran_nuevo_formularios_y_ficha_editar() -> None:
         fuente = (RAIZ / "inventario_ibe" / "paginas" / nombre).read_text(
             encoding="utf-8"
         )
-        assert '"+ Nuevo"' in fuente or "'+ Nuevo'" in fuente
+        assert '"Nuevo"' in fuente
+        assert '"+ Nuevo"' not in fuente and "'+ Nuevo'" not in fuente
         assert f'abrir_formulario_nuevo("{origen}")' in fuente
-        assert "formulario_reactivo" in fuente or "formulario_biblioteca" in fuente
+        assert "cuerpo_formulario" in fuente
+        assert "dialogo_formulario" in fuente
         assert "on_editar" in fuente
         assert "Stock mínimo" not in fuente or nombre == "reactivos.py"
 
@@ -1819,11 +1950,10 @@ def test_componente_descuento_y_fichas_solo_reactivo_tienen_boton() -> None:
     assert componente.is_file()
     fuente = componente.read_text(encoding="utf-8")
     for fragmento in (
-        "Descontar consumo",
         "Cantidad a descontar",
         "Unidad",
         "Disponible",
-        "Confirmar",
+        "Aplicar",
         "Cancelar",
         "role=\"alert\"",
         "var(--tema-",

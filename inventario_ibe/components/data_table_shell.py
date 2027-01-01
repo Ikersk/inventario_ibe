@@ -5,10 +5,11 @@ Recibe columnas, filas ya preparadas (primitivos o componentes), estado vacío,
 paginación y callbacks por argumento; no conoce los modelos, el estado, los
 datos de consulta ni las páginas del inventario.
 
-Incluye cabecera, filas enfocables y activables con Enter/Espacio (sin
-desplazar la página), prioridad de columnas en móvil (≤768 px), estado vacío,
-paginación con botones deshabilitados en extremos, página actual y resumen
-«Mostrando X–Y de Z» o «0 resultados».
+Incluye un panel contenedor de nivel 2, cabeceras estilizadas, filas enfocables
+y activables con Enter/Espacio (sin desplazar la página), chevron estático de
+pista, celdas de una línea con elipsis y valor completo accesible, prioridad de
+columnas en móvil (≤768 px), estado vacío, paginación con botones deshabilitados
+en extremos, página actual y resumen «Mostrando X–Y de N» o «0 resultados».
 """
 
 from __future__ import annotations
@@ -52,23 +53,41 @@ _JS_ACTIVAR_FILA = (
 )
 
 _ESTILOS_TABLA = """
+.rx-dt-panel {
+  background-color: var(--tema-superficie, #FFFFFF);
+  border: 1px solid var(--tema-borde, #D1D5DB);
+  border-radius: 10px;
+  padding: 0.5rem;
+  box-sizing: border-box;
+}
 .rx-dt-tabla {
   width: 100%;
   max-width: 100%;
   border-collapse: collapse;
-  table-layout: fixed;
+  table-layout: auto;
 }
-.rx-dt-tabla th,
-.rx-dt-tabla td {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  word-break: break-word;
+.rx-dt-tabla th {
+  text-transform: none;
+}
+.rx-dt-una-linea {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rx-dt-pista {
+  width: 4%;
+  min-width: 2.5rem;
+  white-space: nowrap;
+  text-align: right;
 }
 .rx-dt-fila-interactiva {
   cursor: pointer;
 }
 .rx-dt-fila-interactiva:hover {
   background-color: var(--tema-superficie-hover, #EFF6FF) !important;
+}
+.rx-dt-fila-interactiva:hover td {
+  background-color: transparent;
 }
 .rx-dt-fila-interactiva:focus-visible {
   outline: 2px solid var(--tema-anillo-foco, #1D4ED8);
@@ -86,6 +105,9 @@ _ESTILOS_TABLA = """
   .rx-dt-tabla .rx-dt-opcional {
     display: none;
   }
+  .rx-dt-pista {
+    display: table-cell !important;
+  }
 }
 """
 
@@ -99,6 +121,11 @@ class ColumnaTabla:
     monoespaciada: bool = False
     prioritaria_movil: bool = False
     ancho: str | None = None
+    proporcion: str | None = None
+    ancho_minimo: str | None = None
+    una_linea: bool = True
+    principal: bool = False
+    tabular: bool = False
 
 
 def _es_var(valor: Any) -> bool:
@@ -155,30 +182,56 @@ def _a_texto(valor: Any) -> Any:
 
 
 def _clase_celda(columna: ColumnaTabla) -> str:
+    clases = ["rx-dt-celda"]
     if columna.prioritaria_movil:
-        return "rx-dt-celda rx-dt-prioritaria"
-    return "rx-dt-celda rx-dt-opcional"
+        clases.append("rx-dt-prioritaria")
+    else:
+        clases.append("rx-dt-opcional")
+    if columna.una_linea:
+        clases.append("rx-dt-una-linea")
+    if columna.principal:
+        clases.append("rx-dt-principal")
+    return " ".join(clases)
 
 
-def _estilo_celda(columna: ColumnaTabla, *, cabecera: bool = False) -> dict[str, Any]:
+def _estilo_celda(
+    columna: ColumnaTabla,
+    *,
+    cabecera: bool = False,
+    es_principal: bool = False,
+) -> dict[str, Any]:
     estilo: dict[str, Any] = {
-        "padding": "0.5rem 0.6rem",
+        "padding": "0.45rem 0.6rem",
         "text_align": "left",
-        "vertical_align": "top",
-        "min_width": "0",
-        "overflow_wrap": "anywhere",
-        "word_break": "break-word",
+        "vertical_align": "middle",
+        "min_width": columna.ancho_minimo or "0",
         "line_height": "1.35",
     }
+    if columna.una_linea:
+        estilo.update(
+            {
+                "white_space": "nowrap",
+                "overflow": "hidden",
+                "text_overflow": "ellipsis",
+                "max_width": "0",
+            }
+        )
+    else:
+        estilo.update(
+            {
+                "overflow_wrap": "anywhere",
+                "word_break": "break-word",
+            }
+        )
     if cabecera:
         estilo.update(
             {
-                "background_color": _TEMA_SUPERFICIE,
-                "color": _TEMA_TEXTO_PRINCIPAL,
+                "background_color": _TEMA_SUPERFICIE_ALTERNA,
+                "color": _TEMA_TEXTO_SECUNDARIO,
                 "font_size": "0.75rem",
-                "font_weight": "700",
-                "letter_spacing": "0.02em",
-                "border_bottom": f"2px solid {_TEMA_BORDE_FUERTE}",
+                "font_weight": "600",
+                "text_transform": "none",
+                "border_bottom": f"1px solid {_TEMA_BORDE}",
             }
         )
     else:
@@ -191,7 +244,11 @@ def _estilo_celda(columna: ColumnaTabla, *, cabecera: bool = False) -> dict[str,
         )
     if columna.monoespaciada:
         estilo["font_family"] = _FUENTE_MONOESPACIADA
-    if columna.ancho:
+    if columna.tabular:
+        estilo["font_variant_numeric"] = "tabular-nums"
+    if columna.proporcion:
+        estilo["width"] = columna.proporcion
+    elif columna.ancho:
         estilo["width"] = columna.ancho
     return estilo
 
@@ -384,6 +441,50 @@ def _crear_estado_vacio(
     )
 
 
+def _celda_pista(cabecera: bool = False) -> rx.Component:
+    """Celda estrecha con el chevron estático de pista de fila clicable (RF-6)."""
+    estilo: dict[str, Any] = {
+        "width": "4%",
+        "min_width": "2.5rem",
+        "padding": "0.35rem 0.45rem",
+        "text_align": "right",
+        "vertical_align": "middle",
+        "border_bottom": f"1px solid {_TEMA_BORDE}",
+    }
+    if cabecera:
+        estilo.update(
+            {
+                "background_color": _TEMA_SUPERFICIE_ALTERNA,
+                "border_bottom": f"1px solid {_TEMA_BORDE}",
+            }
+        )
+    return (
+        rx.el.th(
+            "",
+            class_name="rx-dt-celda rx-dt-pista rx-dt-prioritaria",
+            style=estilo,
+            custom_attrs={"aria-hidden": "true"},
+        )
+        if cabecera
+        else rx.el.td(
+            rx.icon(
+                "chevron-right",
+                size=16,
+                stroke_width=2,
+                custom_attrs={"aria-hidden": "true"},
+                style={
+                    "color": _TEMA_TEXTO_SECUNDARIO,
+                    "display": "block",
+                    "margin_left": "auto",
+                    "flex_shrink": 0,
+                },
+            ),
+            class_name="rx-dt-celda rx-dt-pista rx-dt-prioritaria",
+            style=estilo,
+        )
+    )
+
+
 def data_table_shell(
     columnas: Sequence[ColumnaTabla],
     filas: Any,
@@ -406,6 +507,7 @@ def data_table_shell(
     etiqueta_tabla: str | None = None,
     prefijo_id_fila: str | None = None,
     mostrar_cabecera: bool = True,
+    pista_estatica: bool = True,
     class_name: str | None = None,
 ) -> rx.Component:
     """Tabla paginada reutilizable.
@@ -439,26 +541,43 @@ def data_table_shell(
             (`prefijo + id`); permite devolver el foco a la fila que abrió un
             diálogo externo.
         mostrar_cabecera: Si es `True`, muestra la fila de cabecera.
+        pista_estatica: Si es `True` y la fila es clicable, añade el chevron
+            estático decorativo de pista al final de la fila.
         class_name: Clase CSS opcional para el contenedor.
     """
     if not columnas:
         raise ValueError("data_table_shell requiere al menos una columna.")
 
+    indice_principal = next(
+        (indice for indice, columna in enumerate(columnas) if columna.principal),
+        0,
+    )
+    mostrar_pista = pista_estatica and on_row_click is not None
+
     def _render_fila(fila: Any, indice: int = 0) -> rx.Component:
         celdas: list[rx.Component] = []
-        for columna in columnas:
+        for indice_columna, columna in enumerate(columnas):
             if render_celda is not None:
                 valor = render_celda(columna, fila)
             else:
                 valor = _valor_celda(fila, columna.clave)
             contenido = valor if _es_componente(valor) else _texto_celda(valor)
+            attrs_celda: dict[str, Any] = {}
+            if columna.una_linea and not _es_componente(contenido):
+                attrs_celda["title"] = contenido
             celdas.append(
                 rx.el.td(
                     contenido,
                     class_name=_clase_celda(columna),
-                    style=_estilo_celda(columna),
+                    style=_estilo_celda(
+                        columna,
+                        es_principal=indice_columna == indice_principal,
+                    ),
+                    custom_attrs=attrs_celda or None,
                 )
             )
+        if mostrar_pista:
+            celdas.append(_celda_pista())
 
         id_fila = _valor_celda(fila, clave_id)
         evento = None
@@ -501,11 +620,17 @@ def data_table_shell(
                 rx.el.th(
                     columna.etiqueta,
                     class_name=_clase_celda(columna),
-                    style=_estilo_celda(columna, cabecera=True),
+                    style=_estilo_celda(
+                        columna,
+                        cabecera=True,
+                        es_principal=indice_columna == indice_principal,
+                    ),
                     custom_attrs={"scope": "col"},
                 )
-                for columna in columnas
+                for indice_columna, columna in enumerate(columnas)
             ]
+            if mostrar_pista:
+                cabeceras.append(_celda_pista(cabecera=True))
             partes.append(rx.el.thead(rx.el.tr(*cabeceras)))
 
         if _es_var(filas):
@@ -527,7 +652,7 @@ def data_table_shell(
                 "width": "100%",
                 "max_width": "100%",
                 "border_collapse": "collapse",
-                "table_layout": "fixed",
+                "table_layout": "auto",
             },
             custom_attrs=attrs_tabla,
         )
@@ -574,6 +699,7 @@ def data_table_shell(
                 "margin": "0",
                 "color": _TEMA_TEXTO_SECUNDARIO,
                 "font_size": "0.8125rem",
+                "font_variant_numeric": "tabular-nums",
             },
         ),
         rx.el.div(
@@ -584,6 +710,7 @@ def data_table_shell(
                     "color": _TEMA_TEXTO_PRINCIPAL,
                     "font_size": "0.8125rem",
                     "font_weight": "600",
+                    "font_variant_numeric": "tabular-nums",
                 },
             ),
             boton_siguiente,
@@ -602,18 +729,25 @@ def data_table_shell(
             "flex_wrap": "wrap",
             "width": "100%",
             "min_width": "0",
-            "margin_top": "0.75rem",
+            "margin_top": "0.5rem",
         },
     )
 
+    clases_panel = "rx-dt-panel" + (f" {class_name}" if class_name else "")
     return rx.el.div(
         rx.el.style(_ESTILOS_TABLA),
         contenido,
         barra_paginacion,
-        class_name=class_name,
+        class_name=clases_panel,
         style={
             "width": "100%",
             "max_width": "100%",
             "min_width": "0",
+            "background_color": _TEMA_SUPERFICIE,
+            "border": f"1px solid {_TEMA_BORDE}",
+            "border_radius": "10px",
+            "padding": "0.5rem",
+            "box_sizing": "border-box",
+            "overflow_x": "auto",
         },
     )

@@ -20,6 +20,7 @@ TOKENS_CERRADOS = (
     "fondo_pagina",
     "superficie",
     "superficie_alterna",
+    "superficie_tarjeta",
     "superficie_hover",
     "texto_principal",
     "texto_secundario",
@@ -45,7 +46,6 @@ TOKENS_CERRADOS = (
     "nfpa_ausente_fondo",
     "nfpa_ausente_texto",
     "nfpa_ausente_borde",
-    "placa_logos_fondo",
     "alerta_ambar_fondo",
     "alerta_ambar_texto",
     "alerta_ambar_borde",
@@ -183,6 +183,11 @@ def test_resolver_modo_normaliza_preferencia_invalida_como_system(
 def test_lista_cerrada_de_29_tokens_en_ambas_paletas() -> None:
     assert len(TOKENS_CERRADOS) == 35
     assert len(tema.TOKENS_TEMA) == 35
+    assert "placa_logos_fondo" not in tema.TOKENS_TEMA
+    assert "placa_logos_fondo" not in tema.PALETA_CLARA
+    assert "placa_logos_fondo" not in tema.PALETA_OSCURA
+    assert "superficie_tarjeta" in tema.PALETA_CLARA
+    assert "superficie_tarjeta" in tema.PALETA_OSCURA
     assert tema.TOKENS_TEMA == TOKENS_CERRADOS
     assert tuple(tema.PALETA_CLARA.keys()) == TOKENS_CERRADOS
     assert tuple(tema.PALETA_OSCURA.keys()) == TOKENS_CERRADOS
@@ -201,7 +206,8 @@ def test_paleta_oscura_es_slate_y_paleta_clara_conserva_valores_propuestos() -> 
     assert tema.PALETA_OSCURA["acento"] == "#60A5FA"
     assert tema.PALETA_OSCURA["texto_principal"] == "#F8FAFC"
     assert tema.PALETA_OSCURA["texto_sobre_acento"] == "#0B1220"
-    assert tema.PALETA_OSCURA["placa_logos_fondo"] == "#F8FAFC"
+    assert tema.PALETA_CLARA["superficie_tarjeta"] == "#FFFFFF"
+    assert tema.PALETA_OSCURA["superficie_tarjeta"] == "#243347"
 
 
 @pytest.mark.parametrize("modo", ["light", "dark"])

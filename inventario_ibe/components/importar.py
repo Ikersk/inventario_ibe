@@ -16,10 +16,6 @@ import reflex as rx
 from inventario_ibe.estado import EstadoConsulta, ID_UPLOAD_IMPORTACION
 
 TEXTO_TITULO = "Importar .xlsx"
-TEXTO_DESCRIPCION = (
-    "Selecciona un archivo .xlsx con el formato simple de una fila: hojas "
-    "«Reactivos» y/o «Biblioteca». Se valida antes de escribir nada."
-)
 TEXTO_SELECCION = "Arrastra un archivo .xlsx aquí o haz clic para seleccionarlo."
 TEXTO_SELECCION_AYUDA = (
     "El archivo se lee en modo solo lectura; nunca se modifica ni se reemplaza "
@@ -528,17 +524,6 @@ def importar() -> rx.Component:
                     "gap": "0.75rem",
                     "width": "100%",
                     "min_width": "0",
-                },
-            ),
-            rx.dialog.description(
-                TEXTO_DESCRIPCION,
-                style={
-                    "margin": "0",
-                    "color": _VAR_TEXTO_SECUNDARIO,
-                    "font_size": "0.875rem",
-                    "line_height": "1.35",
-                    "min_width": "0",
-                    "overflow_wrap": "anywhere",
                 },
             ),
             _elegir(

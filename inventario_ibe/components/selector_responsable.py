@@ -15,7 +15,6 @@ import reflex as rx
 
 #: Textos visibles y accesibles en español (RNF-5).
 ETIQUETA_RESPONSABLE = "Responsable activo"
-TEXTO_SIN_SELECCION = "Sin responsable seleccionado"
 TEXTO_OPCION_SIN_RESPONSABLE = "Sin responsable"
 PLACEHOLDER_SELECT = "Selecciona un responsable"
 PLACEHOLDER_ENTRADA = "Nombre del responsable"
@@ -27,10 +26,6 @@ _VAR_TEXTO_PRINCIPAL = "var(--tema-texto-principal, #111827)"
 _VAR_TEXTO_SECUNDARIO = "var(--tema-texto-secundario, #4B5563)"
 _VAR_TEXTO_ATENUADO = "var(--tema-texto-atenuado, #6B7280)"
 _VAR_BORDE_FUERTE = "var(--tema-borde-fuerte, #6B7280)"
-_VAR_ACENTO = "var(--tema-acento, #1D4ED8)"
-_VAR_ACENTO_FUERTE = "var(--tema-acento-fuerte, #1E3A8A)"
-_VAR_ACENTO_SUAVE = "var(--tema-acento-suave, #DBEAFE)"
-_VAR_TEXTO_SOBRE_ACENTO = "var(--tema-texto-sobre-acento, #FFFFFF)"
 _VAR_PORTAL_FONDO = "var(--tema-portal-fondo, #FFFFFF)"
 _VAR_ERROR_TEXTO = "var(--tema-estado-error-texto, #7F1D1D)"
 
@@ -121,11 +116,6 @@ def selector_responsable(
     id_select = f"{id_prefijo}-select"
     id_entrada = f"{id_prefijo}-entrada"
 
-    texto_estado = _elegir(
-        valor == valor_sin_seleccion,
-        TEXTO_SIN_SELECCION,
-        valor,
-    )
     error_visible = _elegir(
         error,
         rx.el.p(
@@ -195,19 +185,6 @@ def selector_responsable(
                     "min_width": "0",
                 },
             ),
-            rx.el.span(
-                texto_estado,
-                role="status",
-                class_name="selector-responsable-estado",
-                custom_attrs={"aria-live": "polite"},
-                style={
-                    "color": _VAR_TEXTO_SECUNDARIO,
-                    "font_size": "0.75rem",
-                    "line_height": "1.2",
-                    "min_width": "0",
-                    "overflow_wrap": "anywhere",
-                },
-            ),
             error_visible,
             style={
                 "display": "flex",
@@ -240,7 +217,6 @@ def selector_responsable(
                     class_name="selector-responsable-entrada",
                     custom_attrs={"aria-label": "Nombre del responsable nuevo"},
                     style={
-                        "flex": "1 1 7rem",
                         "width": "100%",
                         "max_width": "100%",
                         "min_width": "0",
@@ -260,24 +236,25 @@ def selector_responsable(
                     class_name="selector-responsable-boton",
                     on_click=on_agregar,
                     style={
+                        "width": "100%",
+                        "box_sizing": "border-box",
                         "min_height": "2.75rem",
                         "min_width": "2.75rem",
                         "padding": "0.5rem 0.75rem",
-                        "border": f"1px solid {_VAR_ACENTO}",
+                        "border": f"1px solid {_VAR_BORDE_FUERTE}",
                         "border_radius": "8px",
-                        "background_color": _VAR_ACENTO,
-                        "color": _VAR_TEXTO_SOBRE_ACENTO,
+                        "background_color": _VAR_SUPERFICIE,
+                        "color": _VAR_TEXTO_PRINCIPAL,
                         "font_family": "inherit",
                         "font_size": "0.8125rem",
                         "font_weight": "600",
                         "cursor": "pointer",
-                        "flex_shrink": 0,
                     },
                 ),
                 style={
                     "display": "flex",
-                    "flex_wrap": "wrap",
-                    "align_items": "center",
+                    "flex_direction": "column",
+                    "align_items": "stretch",
                     "gap": "0.4rem",
                     "width": "100%",
                     "min_width": "0",

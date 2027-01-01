@@ -84,6 +84,30 @@ ESTILOS_FILTROS = """
 .filtro-select-content .rt-SelectItemIndicator {
   color: var(--tema-acento, #1D4ED8) !important;
 }
+.filtro-grupo-interruptores {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.5rem;
+  width: 100%;
+  min-width: 0;
+}
+.filtro-grupo-interruptores > * {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  min-width: 0;
+  min-height: 2.75rem;
+  box-sizing: border-box;
+}
+@media (max-width: 768px) {
+  .filtro-grupo-interruptores {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
 """
 
 
@@ -367,12 +391,63 @@ def interruptor_solo_stock_bajo(
     )
 
 
+def grupo_interruptores(
+    riesgo: Any,
+    on_riesgo: Any,
+    stock: Any,
+    on_stock: Any,
+    *,
+    etiqueta_riesgo: str = "Riesgo alto NFPA 704",
+    etiqueta_stock: str = "Solo stock bajo",
+    id_riesgo: str = "filtro-riesgo-alto",
+    id_stock: str = "filtro-solo-stock-bajo",
+) -> rx.Component:
+    """Contenedor horizontal con los dos interruptores del mismo tamaño (RF-16).
+
+    En anchos de 375 px el grupo se reorganiza en vertical sin desplazamiento
+    horizontal y conserva áreas táctiles de 44×44 px.
+    """
+    return rx.el.div(
+        rx.el.div(
+            interruptor_riesgo_alto(
+                riesgo,
+                on_riesgo,
+                etiqueta=etiqueta_riesgo,
+                id_switch=id_riesgo,
+            ),
+            class_name="filtro-grupo-interruptor",
+        ),
+        rx.el.div(
+            interruptor_solo_stock_bajo(
+                stock,
+                on_stock,
+                etiqueta=etiqueta_stock,
+                id_switch=id_stock,
+            ),
+            class_name="filtro-grupo-interruptor",
+        ),
+        class_name="filtro-grupo-interruptores",
+        role="group",
+        custom_attrs={"aria-label": "Interruptores de filtros de Reactivos"},
+        style={
+            "display": "flex",
+            "flex_direction": "row",
+            "flex_wrap": "wrap",
+            "align_items": "center",
+            "justify_content": "flex-start",
+            "gap": "0.5rem",
+            "width": "100%",
+            "min_width": "0",
+        },
+    )
+
+
 def boton_limpiar_filtros(
     on_click: Any,
     *,
     etiqueta: str = "Limpiar filtros",
 ) -> rx.Component:
-    """Botón para restablecer todos los filtros de una sección (RF-25)."""
+    """Botón secundario para restablecer todos los filtros de una sección (RF-2, RF-25)."""
     return rx.el.button(
         etiqueta,
         type="button",
@@ -382,11 +457,11 @@ def boton_limpiar_filtros(
             "min_height": "2.75rem",
             "min_width": "2.75rem",
             "padding": "0.5rem 1rem",
-            "border": f"1px solid {_TEMA_ACENTO}",
+            "border": f"1px solid {_TEMA_BORDE_FUERTE}",
             "border_radius": "8px",
             "box_sizing": "border-box",
-            "background_color": _TEMA_ACENTO,
-            "color": _TEMA_TEXTO_SOBRE_ACENTO,
+            "background_color": _TEMA_SUPERFICIE,
+            "color": _TEMA_TEXTO_PRINCIPAL,
             "font_family": "inherit",
             "font_size": "0.875rem",
             "font_weight": "600",

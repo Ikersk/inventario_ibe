@@ -1,7 +1,8 @@
 """Estructura responsive de la consulta (RF-1, RF-5, RF-7, RNF-3, RNF-5).
 
 Escritorio (más de 768 px): barra lateral fija a la izquierda con los logos
-institucionales de `branding.py` sobre una placa visible solo en modo oscuro, el
+institucionales de `branding.py` en un contenedor transparente y de tamaño
+consistente, legible en claro y en oscuro sin fondo añadido, el
 título de la aplicación, la navegación entre «Reactivos y Muestras» y
 «Biblioteca» con sus conteos globales y, al pie, el selector de tema completo y
 el subtítulo institucional. La sección activa se resalta con dos señales
@@ -40,6 +41,9 @@ ALTURA_BARRA_MOVIL = "3.5rem"
 #: Punto de corte en píxeles entre escritorio y móvil (RF-7, RNF-3).
 UMBRAL_MOVIL = 768
 
+#: Ancho y alto CSS uniformes de los logos institucionales (RF-17).
+ANCHO_LOGO = "2.25rem"
+
 # Variables CSS de la paleta de tema con reserva clara (RF-19, RF-21, RF-23).
 _TEMA_FONDO_PAGINA = "var(--tema-fondo-pagina, #F3F4F6)"
 _TEMA_SUPERFICIE = "var(--tema-superficie, #FFFFFF)"
@@ -52,7 +56,6 @@ _TEMA_ACENTO_FUERTE = "var(--tema-acento-fuerte, #1E3A8A)"
 _TEMA_ACENTO_SUAVE = "var(--tema-acento-suave, #DBEAFE)"
 _TEMA_ANILLO_FOCO = "var(--tema-anillo-foco, #1D4ED8)"
 _TEMA_OVERLAY = "var(--tema-overlay, rgba(17, 24, 39, 0.45))"
-_TEMA_PLACA_LOGOS = "var(--tema-placa-logos-fondo, #F8FAFC)"
 
 #: Identificador del botón de menú para devolver el foco tras cerrar el drawer.
 _ID_BOTON_MENU = "boton-menu-drawer"
@@ -64,15 +67,6 @@ html, body {{
 }}
 *, *::before, *::after {{
   box-sizing: border-box;
-}}
-html.dark .placa-logos {{
-  padding: 0.3rem 0.45rem;
-  border-radius: 8px;
-  background-color: {_TEMA_PLACA_LOGOS};
-  box-sizing: border-box;
-}}
-html.dark .placa-logos [data-marca-fallback] {{
-  color: var(--tema-fondo-pagina, #0F172A);
 }}
 .layout-boton-seccion:focus-visible,
 .layout-boton-menu:focus-visible {{
@@ -124,26 +118,26 @@ def _conteo_legible(valor: Any) -> Any:
     return "—" if valor is None else str(valor)
 
 
-def _logos(escritorio: bool) -> list[rx.Component]:
-    """Logos institucionales con su texto alternativo accesible (RF-1, RF-4)."""
-    ancho = "2.75rem" if escritorio else "2rem"
+def _logos() -> list[rx.Component]:
+    """Logos institucionales con su texto alternativo accesible (RF-1, RF-4, RF-17)."""
     return [
-        marca(ruta=branding.LOGO_UCV, ancho=ancho),
-        marca(ruta=branding.LOGO_CIENCIAS, ancho=ancho),
+        marca(ruta=branding.LOGO_UCV, ancho=ANCHO_LOGO),
+        marca(ruta=branding.LOGO_CIENCIAS, ancho=ANCHO_LOGO),
     ]
 
 
-def _placa_logos(
-    escritorio: bool,
+def _contenedor_logos(
     *,
     gap: str = "0.4rem",
     estilo_extra: dict[str, Any] | None = None,
 ) -> rx.Component:
-    """Envuelve los logos en `.placa-logos` para la placa de modo oscuro (RF-23).
+    """Contenedor transparente de los logos institucionales (RF-17).
 
-    En modo claro el contenedor no añade fondo ni cambio visual; en modo oscuro
-    `html.dark .placa-logos` aplica `placa_logos_fondo`, padding y radio solo
-    detrás de los logos. Los assets y `branding.py` no cambian.
+    Los logos se muestran con un tamaño uniforme y `object-fit: contain` sobre
+    la superficie de la cabecera, sin fondo ni tratamiento especial en modo
+    oscuro. El texto de respaldo de `marca.py` conserva su color base
+    `texto_principal`, con contraste AA en ambos modos. Los assets y
+    `branding.py` no cambian.
     """
     estilo: dict[str, Any] = {
         "display": "flex",
@@ -152,13 +146,13 @@ def _placa_logos(
         "width": "fit-content",
         "max_width": "100%",
         "min_width": "0",
+        "background_color": "transparent",
         "box_sizing": "border-box",
     }
     if estilo_extra:
         estilo.update(estilo_extra)
     return rx.el.div(
-        *_logos(escritorio),
-        class_name="placa-logos",
+        *_logos(),
         style=estilo,
     )
 
@@ -282,7 +276,7 @@ def barra_lateral(
 ) -> rx.Component:
     """Barra lateral fija de escritorio (RF-1, RF-5, RF-12, RF-13).
 
-    Orden: logos sobre placa, título, navegación y pie con selector de
+    Orden: logos, título, navegación y pie con selector de
     responsable, selector completo de tema y subtítulo institucional. Se oculta a
     768 px o menos mediante CSS; el comportamiento móvil lo cubren
     `barra_superior_movil` y `drawer_movil`. El pie usa `margin-top: auto`; si
@@ -290,7 +284,7 @@ def barra_lateral(
     """
     return rx.el.aside(
         rx.el.div(
-            _placa_logos(escritorio=True, gap="0.6rem"),
+            _contenedor_logos(gap="0.6rem"),
             style={
                 "display": "flex",
                 "align_items": "center",
@@ -392,8 +386,7 @@ def barra_superior_movil(
 ) -> rx.Component:
     """Barra superior fija de móvil con logos, selector compacto y menú (RF-7, RF-14)."""
     return rx.el.header(
-        _placa_logos(
-            escritorio=False,
+        _contenedor_logos(
             gap="0.4rem",
             estilo_extra={"flex": "0 1 auto"},
         ),
@@ -488,7 +481,7 @@ def drawer_movil(
     """
     contenido = rx.el.nav(
         rx.el.div(
-            _placa_logos(escritorio=False, gap="0.4rem"),
+            _contenedor_logos(gap="0.4rem"),
             style={
                 "display": "flex",
                 "align_items": "center",

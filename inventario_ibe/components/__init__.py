@@ -13,6 +13,7 @@ from inventario_ibe.components.filtros import (
     ESTILOS_FILTROS,
     barra_busqueda,
     boton_limpiar_filtros,
+    grupo_interruptores,
     interruptor_riesgo_alto,
     interruptor_solo_stock_bajo,
     selector_ubicacion,
@@ -21,10 +22,18 @@ from inventario_ibe.components.alerta_stock import (
     ESTILOS_ALERTA_STOCK,
     alerta_stock,
 )
-from inventario_ibe.components.descuento import ESTILOS_DESCUENTO, descuento
+from inventario_ibe.components.descuento import (
+    ESTILOS_DESCUENTO,
+    cuerpo_descuento,
+)
 from inventario_ibe.components.dialogo_confirmacion import (
     ESTILOS_DIALOGO_CONFIRMACION,
     dialogo_confirmacion,
+)
+from inventario_ibe.components.esqueleto import (
+    ESTILOS_ESQUELETO,
+    esqueleto_historial,
+    esqueleto_inventario,
 )
 from inventario_ibe.components.extensible_select import (
     ESTILOS_EXTENSIBLE_SELECT,
@@ -32,6 +41,8 @@ from inventario_ibe.components.extensible_select import (
 )
 from inventario_ibe.components.formulario import (
     ESTILOS_FORMULARIO,
+    cuerpo_formulario,
+    dialogo_formulario,
     formulario_biblioteca,
     formulario_reactivo,
 )
@@ -59,6 +70,7 @@ __all__ = [
     "ESTILOS_FICHA",
     "ESTILOS_FILTROS",
     "ESTILOS_FORMULARIO",
+    "ESTILOS_ESQUELETO",
     "ESTILOS_HISTORIAL",
     "ESTILOS_IMPORTAR",
     "ESTILOS_KPI",
@@ -68,13 +80,18 @@ __all__ = [
     "barra_busqueda",
     "boton_limpiar_filtros",
     "data_table_shell",
-    "descuento",
+    "cuerpo_descuento",
+    "cuerpo_formulario",
     "dialogo_confirmacion",
+    "dialogo_formulario",
+    "esqueleto_historial",
+    "esqueleto_inventario",
     "extensible_select",
     "ficha_detalle",
     "fijar_modo",
     "formulario_biblioteca",
     "formulario_reactivo",
+    "grupo_interruptores",
     "historial",
     "importar",
     "interruptor_riesgo_alto",

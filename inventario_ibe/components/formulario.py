@@ -152,12 +152,13 @@ def _input_texto(
     *,
     placeholder: str = "",
     obligatorio: bool = False,
+    id_campo: str | None = None,
 ) -> rx.Component:
-    id_campo = f"formulario-{campo}"
+    id_efectivo = id_campo or f"formulario-{campo}"
     return rx.el.div(
         rx.el.label(
             etiqueta + (" *" if obligatorio else ""),
-            html_for=id_campo,
+            html_for=id_efectivo,
             style={
                 "color": _VAR_TEXTO_PRINCIPAL,
                 "font_size": "0.8125rem",
@@ -167,7 +168,7 @@ def _input_texto(
             },
         ),
         rx.input(
-            id=id_campo,
+            id=id_efectivo,
             value=_valor_dict_campo(campo),
             on_change=EstadoConsulta.cambiar_campo_formulario(campo),
             placeholder=placeholder,
@@ -255,7 +256,7 @@ def _select_fijo(
     etiqueta: str,
     opciones: tuple[str, ...],
     *,
-    placeholder: str = "Sin dato",
+    placeholder: str = "Selecciona una opción",
 ) -> rx.Component:
     id_campo = f"formulario-{campo}"
     valor = EstadoConsulta.formulario_campos[campo]
@@ -367,13 +368,13 @@ def _campo_extensible(
     )
 
 
-def _botones_formulario() -> rx.Component:
+def _botones_formulario(on_cancelar: Any) -> rx.Component:
     return rx.el.div(
         rx.el.button(
             TEXTO_CANCELAR,
             type="button",
             class_name="formulario-boton",
-            on_click=EstadoConsulta.cerrar_formulario,
+            on_click=on_cancelar,
             style={
                 "min_height": "2.75rem",
                 "min_width": "2.75rem",
@@ -419,110 +420,15 @@ def _botones_formulario() -> rx.Component:
     )
 
 
-def _dialogo(
-    titulo: Any,
-    descripcion: str,
-    cuerpo: rx.Component,
-    *,
-    id_prefijo: str,
-) -> rx.Component:
-    return rx.dialog.root(
-        rx.dialog.content(
-            rx.el.style(ESTILOS_FORMULARIO),
-            rx.el.div(
-                rx.dialog.title(
-                    titulo,
-                    style={
-                        "margin": "0",
-                        "color": _VAR_TEXTO_PRINCIPAL,
-                        "font_size": "1.0625rem",
-                        "font_weight": "700",
-                        "line_height": "1.3",
-                        "min_width": "0",
-                        "overflow_wrap": "anywhere",
-                    },
-                ),
-                rx.dialog.close(
-                    rx.el.button(
-                        TEXTO_CERRAR,
-                        type="button",
-                        class_name="formulario-cerrar",
-                        custom_attrs={"aria-label": "Cerrar formulario"},
-                        style={
-                            "min_height": "2.75rem",
-                            "min_width": "2.75rem",
-                            "flex_shrink": 0,
-                            "padding": "0.5rem 0.9rem",
-                            "border": f"1px solid {_VAR_BORDE_FUERTE}",
-                            "border_radius": "8px",
-                            "background_color": _VAR_SUPERFICIE,
-                            "color": _VAR_TEXTO_PRINCIPAL,
-                            "font_family": "inherit",
-                            "font_size": "0.875rem",
-                            "font_weight": "600",
-                            "cursor": "pointer",
-                        },
-                    )
-                ),
-                style={
-                    "display": "flex",
-                    "align_items": "flex-start",
-                    "justify_content": "space-between",
-                    "gap": "0.75rem",
-                    "width": "100%",
-                    "min_width": "0",
-                },
-            ),
-            rx.dialog.description(
-                descripcion,
-                style={
-                    "margin": "0 0 0.75rem",
-                    "color": _VAR_TEXTO_SECUNDARIO,
-                    "font_size": "0.875rem",
-                    "line_height": "1.35",
-                    "min_width": "0",
-                    "overflow_wrap": "anywhere",
-                },
-            ),
-            _error_general(),
-            cuerpo,
-            _botones_formulario(),
-            class_name="formulario-dialogo",
-            custom_attrs={
-                "role": "dialog",
-                "aria-modal": "true",
-                "aria-label": titulo,
-            },
-            style={
-                "width": "min(94vw, 44rem)",
-                "max_width": "94vw",
-                "min_width": "0",
-                "max_height": "88vh",
-                "overflow_y": "auto",
-                "overflow_x": "hidden",
-                "overflow_wrap": "anywhere",
-                "box_sizing": "border-box",
-                "padding": "1rem",
-                "border": f"1px solid {_VAR_BORDE}",
-                "border_radius": "10px",
-                "background_color": _VAR_SUPERFICIE,
-                "color": _VAR_TEXTO_PRINCIPAL,
-            },
+def _campos_reactivo() -> rx.Component:
+    """Campos del formulario de reactivo o muestra (RF-10, RF-23)."""
+    return rx.el.div(
+        _input_texto(
+            "nombre",
+            "Nombre",
+            obligatorio=True,
+            id_campo="formulario-campo-nombre",
         ),
-        open=EstadoConsulta.formulario_abierto,
-        on_open_change=EstadoConsulta.cerrar_formulario,
-    )
-
-
-def formulario_reactivo() -> rx.Component:
-    """Formulario modal de creación/edición de reactivo con todos sus campos (RF-10, RF-23)."""
-    titulo = rx.cond(
-        EstadoConsulta.formulario_modo == "editar",
-        "Editar reactivo",
-        "Nuevo reactivo",
-    )
-    cuerpo = rx.el.div(
-        _input_texto("nombre", "Nombre", obligatorio=True),
         _campo_extensible(
             "zona",
             "Zona",
@@ -572,7 +478,7 @@ def formulario_reactivo() -> rx.Component:
             "nfpa_especifico",
             "Peligro específico",
             EstadoConsulta.catalogo_nfpa_especifico,
-            placeholder="Sin dato",
+            placeholder="Selecciona una opción",
             id_prefijo="formulario-nfpa-especifico",
         ),
         _input_texto("stock_minimo", "Stock mínimo", placeholder="Ej.: 0,5 o 1e3"),
@@ -589,23 +495,17 @@ def formulario_reactivo() -> rx.Component:
             "margin": "0.75rem 0",
         },
     )
-    return _dialogo(
-        titulo,
-        "Completa los datos del reactivo o muestra. Los campos con * son obligatorios.",
-        cuerpo,
-        id_prefijo="formulario-reactivo",
-    )
 
 
-def formulario_biblioteca() -> rx.Component:
-    """Formulario modal de creación/edición de Biblioteca, sin campos de reactivo (RF-11)."""
-    titulo = rx.cond(
-        EstadoConsulta.formulario_modo == "editar",
-        "Editar material bibliográfico",
-        "Nuevo material bibliográfico",
-    )
-    cuerpo = rx.el.div(
-        _input_texto("titulo", "Título", obligatorio=True),
+def _campos_biblioteca() -> rx.Component:
+    """Campos del formulario de Biblioteca, sin campos de reactivo (RF-11)."""
+    return rx.el.div(
+        _input_texto(
+            "titulo",
+            "Título",
+            obligatorio=True,
+            id_campo="formulario-campo-titulo",
+        ),
         _input_texto("autor", "Autor"),
         _campo_extensible(
             "categoria",
@@ -626,9 +526,154 @@ def formulario_biblioteca() -> rx.Component:
             "margin": "0.75rem 0",
         },
     )
-    return _dialogo(
-        titulo,
-        "Completa los datos del material bibliográfico. Los campos con * son obligatorios.",
-        cuerpo,
-        id_prefijo="formulario-biblioteca",
+
+
+def cuerpo_formulario(
+    origen: Any = None,
+    *,
+    on_cancelar: Any = None,
+) -> rx.Component:
+    """Cuerpo del formulario sin raíz modal para incrustar en ficha o diálogo (RF-7, RF-9).
+
+    Args:
+        origen: `"reactivos"` o `"biblioteca"`; si se omite se deriva del estado.
+        on_cancelar: Handler del botón «Cancelar»; por defecto vuelve a la ficha
+            o cierra el formulario según proceda.
+    """
+    if origen is None:
+        origen = rx.cond(
+            EstadoConsulta.formulario_origen == "biblioteca",
+            "biblioteca",
+            "reactivos",
+        )
+    if isinstance(origen, rx.Var):
+        campos = rx.cond(origen == "biblioteca", _campos_biblioteca(), _campos_reactivo())
+    elif origen == "biblioteca":
+        campos = _campos_biblioteca()
+    else:
+        campos = _campos_reactivo()
+    handler_cancelar = (
+        on_cancelar if on_cancelar is not None else EstadoConsulta.cancelar_accion
     )
+    return rx.el.div(
+        _error_general(),
+        campos,
+        _botones_formulario(handler_cancelar),
+        style={
+            "display": "flex",
+            "flex_direction": "column",
+            "gap": "0.25rem",
+            "width": "100%",
+            "max_width": "100%",
+            "min_width": "0",
+        },
+    )
+
+
+def _titulo_creacion(origen: Any) -> Any:
+    if isinstance(origen, rx.Var):
+        return rx.cond(
+            origen == "biblioteca",
+            "Nuevo material bibliográfico",
+            "Nuevo reactivo",
+        )
+    if origen == "biblioteca":
+        return "Nuevo material bibliográfico"
+    return "Nuevo reactivo"
+
+
+def dialogo_formulario(origen: Any = None) -> rx.Component:
+    """Diálogo propio de creación («Nuevo» con icono) que envuelve `cuerpo_formulario` (RF-2, RF-9)."""
+    if origen is None:
+        origen = rx.cond(
+            EstadoConsulta.formulario_origen == "biblioteca",
+            "biblioteca",
+            "reactivos",
+        )
+    titulo = _titulo_creacion(origen)
+    return rx.dialog.root(
+        rx.dialog.content(
+            rx.el.style(ESTILOS_FORMULARIO),
+            rx.el.div(
+                rx.dialog.title(
+                    titulo,
+                    style={
+                        "margin": "0",
+                        "color": _VAR_TEXTO_PRINCIPAL,
+                        "font_size": "1.0625rem",
+                        "font_weight": "700",
+                        "line_height": "1.3",
+                        "min_width": "0",
+                        "overflow_wrap": "anywhere",
+                    },
+                ),
+                rx.dialog.close(
+                    rx.el.button(
+                        TEXTO_CERRAR,
+                        type="button",
+                        class_name="formulario-cerrar",
+                        custom_attrs={"aria-label": "Cerrar formulario"},
+                        style={
+                            "min_height": "2.75rem",
+                            "min_width": "2.75rem",
+                            "flex_shrink": 0,
+                            "padding": "0.5rem 0.9rem",
+                            "border": f"1px solid {_VAR_BORDE_FUERTE}",
+                            "border_radius": "8px",
+                            "background_color": _VAR_SUPERFICIE,
+                            "color": _VAR_TEXTO_PRINCIPAL,
+                            "font_family": "inherit",
+                            "font_size": "0.875rem",
+                            "font_weight": "600",
+                            "cursor": "pointer",
+                        },
+                    )
+                ),
+                style={
+                    "display": "flex",
+                    "align_items": "flex-start",
+                    "justify_content": "space-between",
+                    "gap": "0.75rem",
+                    "width": "100%",
+                    "min_width": "0",
+                },
+            ),
+            cuerpo_formulario(
+                origen,
+                on_cancelar=EstadoConsulta.cerrar_formulario,
+            ),
+            class_name="formulario-dialogo",
+            custom_attrs={
+                "role": "dialog",
+                "aria-modal": "true",
+                "aria-label": titulo,
+            },
+            style={
+                "width": "min(94vw, 44rem)",
+                "max_width": "94vw",
+                "min_width": "0",
+                "max_height": "88vh",
+                "overflow_y": "auto",
+                "overflow_x": "hidden",
+                "overflow_wrap": "anywhere",
+                "box_sizing": "border-box",
+                "padding": "1rem",
+                "border": f"1px solid {_VAR_BORDE}",
+                "border_radius": "10px",
+                "background_color": _VAR_SUPERFICIE,
+                "color": _VAR_TEXTO_PRINCIPAL,
+            },
+        ),
+        open=EstadoConsulta.formulario_abierto,
+        on_open_change=EstadoConsulta.cerrar_formulario,
+    )
+
+
+def formulario_reactivo() -> rx.Component:
+    """Compatibilidad: diálogo propio de creación de reactivo."""
+    return dialogo_formulario("reactivos")
+
+
+def formulario_biblioteca() -> rx.Component:
+    """Compatibilidad: diálogo propio de creación de Biblioteca."""
+    return dialogo_formulario("biblioteca")

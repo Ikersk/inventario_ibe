@@ -183,7 +183,7 @@ def test_interruptor_y_paginas_solo_en_reactivos() -> None:
         encoding="utf-8"
     )
     assert "Solo stock bajo" in reactivos
-    assert "interruptor_solo_stock_bajo" in reactivos
+    assert "grupo_interruptores" in reactivos
     assert "alerta_stock" in reactivos
     # La columna Stock (con la alerta) sigue visible en móvil (RNF-3, RF-25).
     assert 'clave="stock"' in reactivos

@@ -136,6 +136,12 @@ def _variables_de_bloque(bloque: str) -> dict[str, str]:
 def test_tema_define_los_29_tokens_en_css_claro_y_oscuro() -> None:
     assert len(tema.TOKENS_TEMA) == 35
     assert len(set(tema.TOKENS_TEMA)) == 35
+    assert "placa_logos_fondo" not in tema.TOKENS_TEMA
+    assert "placa_logos_fondo" not in tema.PALETA_CLARA
+    assert "placa_logos_fondo" not in tema.PALETA_OSCURA
+    assert "superficie_tarjeta" in tema.TOKENS_TEMA
+    assert "superficie_tarjeta" in tema.PALETA_CLARA
+    assert "superficie_tarjeta" in tema.PALETA_OSCURA
     assert tuple(tema.PALETA_CLARA.keys()) == tema.TOKENS_TEMA
     assert tuple(tema.PALETA_OSCURA.keys()) == tema.TOKENS_TEMA
 
@@ -248,6 +254,30 @@ def test_paginas_tokenizadas_en_estados_y_sin_constantes_fijas() -> None:
             "var(--tema-texto-sobre-acento",
         ):
             assert token in literales, f"{nombre} debe usar {token}"
+
+
+def test_sin_referencias_a_la_placa_de_logos_en_componentes_y_paginas() -> None:
+    """RF-17: retirada la placa, no quedan referencias al token ni a su clase."""
+    prohibidas = ("placa_logos_fondo", "placa-logos", "placa_logos")
+    infracciones: list[str] = []
+    rutas = sorted(COMPONENTES.glob("*.py")) + sorted(PAGINAS.glob("*.py"))
+    for ruta in rutas:
+        texto = ruta.read_text(encoding="utf-8")
+        for termino in prohibidas:
+            if termino in texto:
+                infracciones.append(
+                    f"{ruta.relative_to(RAIZ)}: contiene {termino!r}"
+                )
+    assert not infracciones, "\n".join(infracciones)
+
+
+def test_fallback_de_marca_conserva_color_texto_principal_sin_recoloreo() -> None:
+    """RF-17: el texto de respaldo usa `texto_principal` y no se recolorea en oscuro."""
+    codigo_marca = (COMPONENTES / "marca.py").read_text(encoding="utf-8")
+    assert "data-marca-fallback" in codigo_marca
+    assert "var(--tema-texto-principal, #111827)" in codigo_marca
+    codigo_layout = (COMPONENTES / "layout.py").read_text(encoding="utf-8")
+    assert "data-marca-fallback" not in codigo_layout
 
 
 def test_esta_prueba_no_importa_reflex_ni_componentes() -> None:

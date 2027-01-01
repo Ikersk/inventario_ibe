@@ -167,7 +167,7 @@ def _opcion_tema(
         "color": _elegir(activa, _VAR_ACENTO_FUERTE, _VAR_TEXTO_PRINCIPAL),
         "font_family": "inherit",
         "font_size": "0.75rem",
-        "font_weight": _elegir(activa, "700", "600"),
+        "font_weight": "600",
         "line_height": "1.1",
         "cursor": "pointer",
         "position": "relative",

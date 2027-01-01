@@ -65,6 +65,11 @@ SECCIONES: tuple[str, ...] = (
 #: Secciones con registros del inventario (las únicas que abren ficha de detalle).
 SECCIONES_INVENTARIO: tuple[str, ...] = (SECCION_REACTIVOS, SECCION_BIBLIOTECA)
 
+#: Modos de contenido de la raíz única de la ficha (RF-7 de la spec 005).
+FICHA_MODO_DETALLE = "detalle"
+FICHA_MODO_EDITAR = "editar"
+FICHA_MODO_DESCUENTO = "descontar"
+
 #: Formato legible de la fecha y hora de la bitácora (RNF-5).
 FORMATO_FECHA_HISTORIAL = "%d/%m/%Y %H:%M:%S"
 
@@ -131,6 +136,28 @@ MENSAJE_SELECCIONAR_RESPONSABLE = (
 #: Identificador del control de subida de la importación (RF-32).
 ID_UPLOAD_IMPORTACION = "importar-archivo"
 
+#: Identificadores de los controles que reciben foco al cambiar la ficha (RF-7).
+_ID_FOCO_FORMULARIO_REACTIVO = "formulario-campo-nombre"
+_ID_FOCO_FORMULARIO_BIBLIOTECA = "formulario-campo-titulo"
+_ID_FOCO_DESCUENTO = "descuento-cantidad"
+_ID_FOCO_FICHA = "ficha-titulo"
+
+
+def _id_foco_formulario(origen: str | None) -> str:
+    if origen == SECCION_BIBLIOTECA:
+        return _ID_FOCO_FORMULARIO_BIBLIOTECA
+    return _ID_FOCO_FORMULARIO_REACTIVO
+
+
+def _script_enfocar(id_elemento: str) -> str:
+    """Script cliente que enfoca un control tras el repintado (RF-7, RF-12)."""
+    return (
+        "setTimeout(() => {"
+        f" const el = document.getElementById('{id_elemento}');"
+        " el && el.focus();"
+        " }, 60);"
+    )
+
 
 def _buscar_responsable(nombre: str | None, responsables: list[str]) -> str | None:
     """Busca un responsable conocido comparando espacios y sin distinguir mayúsculas."""
@@ -155,6 +182,13 @@ class GrupoUbicacionEstado(TypedDict):
 
     zona: str
     ubicaciones: list[OpcionUbicacionEstado]
+
+
+class SeccionFichaEstado(TypedDict):
+    """Sección de la ficha con sus bloques etiqueta/valor (RF-8)."""
+
+    titulo: str
+    bloques: list[tuple[str, str]]
 
 
 def _resultado_no_disponible() -> dict[str, Any]:
@@ -254,6 +288,12 @@ def _fila_reactivo_vista(fila: dict[str, Any]) -> dict[str, Any]:
             _numero_opcional(fila.get("nro_envases")),
         ),
         "estado_alerta": alertas.estado_alerta(fila),
+        "nfpa_presente": formato.tiene_datos_nfpa(
+            fila.get("nfpa_salud"),
+            fila.get("nfpa_inflamabilidad"),
+            fila.get("nfpa_reactividad"),
+            fila.get("nfpa_especifico"),
+        ),
         "nfpa_salud": fila.get("nfpa_salud"),
         "nfpa_inflamabilidad": fila.get("nfpa_inflamabilidad"),
         "nfpa_reactividad": fila.get("nfpa_reactividad"),
@@ -278,11 +318,11 @@ def _fila_biblioteca_vista(libro: dict[str, Any]) -> dict[str, Any]:
 
 
 def _texto_historial(valor: Any) -> str:
-    """Texto visible de un campo del historial; ausente o vacío es «Sin dato»."""
+    """Texto visible de un campo del historial; ausente o vacío es «—»."""
     if valor is None:
-        return formato.SIN_DATO
+        return formato.AUSENTE
     texto = str(valor).strip()
-    return texto or formato.SIN_DATO
+    return texto or formato.AUSENTE
 
 
 def _fecha_hora_historial(valor: Any) -> str:
@@ -292,12 +332,12 @@ def _fecha_hora_historial(valor: Any) -> str:
     if isinstance(valor, str):
         texto = valor.strip()
         if not texto:
-            return formato.SIN_DATO
+            return formato.AUSENTE
         try:
             return datetime.fromisoformat(texto).strftime(FORMATO_FECHA_HISTORIAL)
         except ValueError:
             return texto
-    return formato.SIN_DATO
+    return formato.AUSENTE
 
 
 def _registro_historial(fila: dict[str, Any]) -> str:
@@ -307,7 +347,7 @@ def _registro_historial(fila: dict[str, Any]) -> str:
     nombre_bruto = fila.get("nombre_registro")
     nombre = str(nombre_bruto).strip() if nombre_bruto is not None else ""
     if not tipo:
-        return nombre or formato.SIN_DATO
+        return nombre or formato.AUSENTE
     etiqueta = {
         "reactivo": "Reactivo",
         "bibliográfico": "Material bibliográfico",
@@ -556,10 +596,11 @@ class EstadoConsulta(rx.State):
     b_categoria: str | None = None
     b_pagina: int = 1
 
-    # --- Ficha de detalle (RF-38, RF-42) ---
+    # --- Ficha de detalle (RF-38, RF-42; spec 005 RF-7) ---
     ficha_abierta: bool = False
     ficha_origen: str | None = None
     ficha_id: int | None = None
+    ficha_modo: str = FICHA_MODO_DETALLE
 
     # --- Formularios de creación y edición (RF-9 a RF-15, RF-23) ---
     formulario_abierto: bool = False
@@ -1162,26 +1203,27 @@ class EstadoConsulta(rx.State):
         self.formulario_abierto = True
         self.responsable_error = None
         self.ficha_abierta = False
+        self.ficha_modo = FICHA_MODO_DETALLE
 
     @rx.event
     def abrir_formulario_editar(
         self,
         id_registro: int | None = None,
         origen: str | None = None,
-    ) -> None:
+    ) -> Any:
         """Abre el formulario precargado con el registro de la ficha o indicado (RF-15, RF-4)."""
-        self._abrir_formulario_editar(id_registro, origen)
+        return self._abrir_formulario_editar(id_registro, origen)
 
     @rx.event
-    def abrir_formulario_editar_ficha(self) -> None:
+    def abrir_formulario_editar_ficha(self) -> Any:
         """Abre la edición del registro de la ficha abierta (botón «Editar», RF-15)."""
-        self._abrir_formulario_editar(None, None)
+        return self._abrir_formulario_editar(None, None)
 
     def _abrir_formulario_editar(
         self,
         id_registro: int | None,
         origen: str | None,
-    ) -> None:
+    ) -> Any:
         if origen is not None and origen not in SECCIONES_INVENTARIO:
             return
         if self.exigir_responsable_activo() is None:
@@ -1207,19 +1249,56 @@ class EstadoConsulta(rx.State):
             fila = self._buscar_fila_por_id(origen_efectivo, id_efectivo)
         if fila is None:
             return
+        desde_ficha = (
+            self.ficha_abierta
+            and id_efectivo == self.ficha_id
+            and origen_efectivo == self.ficha_origen
+        )
         self._limpiar_estado_formulario()
         self.formulario_modo = "editar"
         self.formulario_origen = origen_efectivo
         self.formulario_id = id_efectivo
         self.formulario_campos = _campos_formulario_registro(origen_efectivo, fila)
-        self.formulario_abierto = True
         self.responsable_error = None
+        if desde_ficha:
+            self.formulario_abierto = False
+            self.ficha_abierta = True
+            self.ficha_modo = FICHA_MODO_EDITAR
+            return rx.call_script(
+                _script_enfocar(_id_foco_formulario(origen_efectivo))
+            )
+        self.formulario_abierto = True
         self.ficha_abierta = False
+        self.ficha_modo = FICHA_MODO_DETALLE
+        return None
 
     @rx.event
-    def cerrar_formulario(self) -> None:
-        """Cierra el formulario sin guardar y limpia sus errores transitorios."""
+    def cerrar_formulario(self) -> Any:
+        """Cierra el formulario o vuelve a la ficha en detalle si se editaba en ella."""
+        desde_ficha = (
+            self.ficha_abierta and self.ficha_modo == FICHA_MODO_EDITAR
+        )
         self._limpiar_estado_formulario()
+        if desde_ficha:
+            self.ficha_modo = FICHA_MODO_DETALLE
+            if self.ficha_abierta:
+                return rx.call_script(_script_enfocar(_ID_FOCO_FICHA))
+        return None
+
+    @rx.event
+    def cancelar_accion(self) -> Any:
+        """Cancela edición o descuento; en detalle cierra la ficha (RF-7)."""
+        if self.ficha_modo == FICHA_MODO_EDITAR:
+            self._limpiar_estado_formulario()
+            self.ficha_modo = FICHA_MODO_DETALLE
+            return rx.call_script(_script_enfocar(_ID_FOCO_FICHA))
+        if self.ficha_modo == FICHA_MODO_DESCUENTO:
+            self._limpiar_estado_descuento()
+            self.ficha_modo = FICHA_MODO_DETALLE
+            return rx.call_script(_script_enfocar(_ID_FOCO_FICHA))
+        self.ficha_modo = FICHA_MODO_DETALLE
+        self.ficha_abierta = False
+        return None
 
     # ------------------------------------------------------------------
     # Descuento de consumo (RF-17, RF-18)
@@ -1239,20 +1318,20 @@ class EstadoConsulta(rx.State):
         self,
         id_registro: int | None = None,
         origen: str | None = None,
-    ) -> None:
+    ) -> Any:
         """Abre el diálogo de descuento de consumo de un reactivo (RF-17, RF-18, RF-4)."""
-        self._abrir_descuento(id_registro, origen)
+        return self._abrir_descuento(id_registro, origen)
 
     @rx.event
-    def abrir_descuento_ficha(self) -> None:
+    def abrir_descuento_ficha(self) -> Any:
         """Abre el descuento del reactivo de la ficha abierta (botón de ficha, RF-17)."""
-        self._abrir_descuento(None, None)
+        return self._abrir_descuento(None, None)
 
     def _abrir_descuento(
         self,
         id_registro: int | None,
         origen: str | None,
-    ) -> None:
+    ) -> Any:
         if self.exigir_responsable_activo() is None:
             self.descuento_abierto = False
             return
@@ -1269,9 +1348,19 @@ class EstadoConsulta(rx.State):
             fila = self._buscar_fila_por_id(SECCION_REACTIVOS, id_efectivo)
         if fila is None:
             return
+        desde_ficha = (
+            self.ficha_abierta
+            and id_efectivo == self.ficha_id
+            and self.ficha_origen == SECCION_REACTIVOS
+        )
         self._limpiar_estado_descuento()
         cantidad = fila.get("cantidad")
-        self.descuento_abierto = True
+        if desde_ficha:
+            self.ficha_abierta = True
+            self.ficha_modo = FICHA_MODO_DESCUENTO
+            self.descuento_abierto = False
+        else:
+            self.descuento_abierto = True
         self.descuento_id = id_efectivo
         self.descuento_cantidad = ""
         self.descuento_unidad = (
@@ -1295,6 +1384,9 @@ class EstadoConsulta(rx.State):
                 "asígnala por edición antes de descontar."
             )
         self.responsable_error = None
+        if desde_ficha:
+            return rx.call_script(_script_enfocar(_ID_FOCO_DESCUENTO))
+        return None
 
     @rx.event
     def cambiar_cantidad_descuento(self, valor: str = "") -> None:
@@ -1354,12 +1446,21 @@ class EstadoConsulta(rx.State):
             )
             return
         self._limpiar_estado_descuento()
+        self.ficha_abierta = False
+        self.ficha_modo = FICHA_MODO_DETALLE
         self._recargar_seccion_gestion(SECCION_REACTIVOS)
 
     @rx.event
-    def cancelar_descuento(self, abierto: bool | None = None) -> None:
-        """Cancela el descuento (botón, Escape o clic fuera) sin cambios (RF-17)."""
+    def cancelar_descuento(self, abierto: bool | None = None) -> Any:
+        """Cancela el descuento sin cambios y recupera la ficha en detalle (RF-17)."""
+        desde_ficha = (
+            self.ficha_abierta and self.ficha_modo == FICHA_MODO_DESCUENTO
+        )
         self._limpiar_estado_descuento()
+        if desde_ficha:
+            self.ficha_modo = FICHA_MODO_DETALLE
+            return rx.call_script(_script_enfocar(_ID_FOCO_FICHA))
+        return None
 
     # ------------------------------------------------------------------
     # Eliminación con confirmación (RF-16)
@@ -1420,6 +1521,8 @@ class EstadoConsulta(rx.State):
         )
         nombre = fila.get(campo_nombre)
         nombre_texto = str(nombre).strip() if nombre is not None else ""
+        self.ficha_abierta = False
+        self.ficha_modo = FICHA_MODO_DETALLE
         self.eliminacion_abierto = True
         self.eliminacion_id = id_efectivo
         self.eliminacion_nombre = nombre_texto or "el registro"
@@ -1474,6 +1577,7 @@ class EstadoConsulta(rx.State):
             return
         self._limpiar_estado_eliminacion()
         self.ficha_abierta = False
+        self.ficha_modo = FICHA_MODO_DETALLE
         self._recargar_seccion_gestion(origen)
 
     @rx.event
@@ -1627,6 +1731,8 @@ class EstadoConsulta(rx.State):
             return
 
         self._limpiar_estado_formulario()
+        self.ficha_abierta = False
+        self.ficha_modo = FICHA_MODO_DETALLE
         if modo == "editar" and resultado is None:
             return
         self._recargar_seccion_gestion(origen)
@@ -1934,16 +2040,22 @@ class EstadoConsulta(rx.State):
 
     @rx.event
     def abrir_ficha(self, id_registro: int, origen: str | None = None) -> None:
-        """Abre la ficha del registro indicado guardando su origen (RF-38)."""
+        """Abre la ficha del registro indicado guardando su origen (RF-38, RF-7)."""
         self.ficha_id = id_registro
         self.ficha_origen = (
             origen if origen in SECCIONES_INVENTARIO else self.seccion_activa
         )
+        self.ficha_modo = FICHA_MODO_DETALLE
         self.ficha_abierta = True
 
     @rx.event
     def cerrar_ficha(self) -> None:
         """Cierra la ficha conservando origen e id para la devolución de foco (RF-42)."""
+        if self.ficha_modo == FICHA_MODO_EDITAR:
+            self._limpiar_estado_formulario()
+        elif self.ficha_modo == FICHA_MODO_DESCUENTO:
+            self._limpiar_estado_descuento()
+        self.ficha_modo = FICHA_MODO_DETALLE
         self.ficha_abierta = False
 
     # ------------------------------------------------------------------
@@ -2081,8 +2193,15 @@ class EstadoConsulta(rx.State):
 
     @rx.var(cache=True)
     def resumen_historial(self) -> str:
-        """Resumen «Mostrando X–Y de Z» o «0 resultados»."""
-        return self.resultado_historial["resumen"]
+        """Resumen único «Mostrando X–Y de N» o «0 resultados» (RF-14)."""
+        resultado = self.resultado_historial
+        if not resultado["disponible"]:
+            return ""
+        return formato.resumen_rango(
+            resultado["inicio"],
+            resultado["fin"],
+            resultado["total"] or 0,
+        )
 
     @rx.var(cache=True)
     def hay_anterior_historial(self) -> bool:
@@ -2362,8 +2481,8 @@ class EstadoConsulta(rx.State):
         return None
 
     @rx.var(cache=True)
-    def ficha_bloques(self) -> list[dict[str, str]]:
-        """Bloques etiqueta/valor de la ficha abierta (16 o 5 según origen)."""
+    def ficha_secciones(self) -> list[SeccionFichaEstado]:
+        """Secciones de la ficha abierta agrupadas como en `formato` (RF-8)."""
         if self.ficha_origen == SECCION_REACTIVOS:
             if not self.reactivos_disponible:
                 return []
@@ -2372,8 +2491,8 @@ class EstadoConsulta(rx.State):
             )
             if registro is None:
                 return []
-            bloques = formato.bloques_detalle_reactivo(registro)
-        elif self.ficha_origen == SECCION_BIBLIOTECA:
+            return formato.secciones_detalle_reactivo(registro)
+        if self.ficha_origen == SECCION_BIBLIOTECA:
             if not self.biblioteca_disponible:
                 return []
             registro = self._registro_por_id(
@@ -2381,13 +2500,16 @@ class EstadoConsulta(rx.State):
             )
             if registro is None:
                 return []
-            bloques = formato.bloques_detalle_biblioteca(registro)
-        else:
-            return []
+            return formato.secciones_detalle_biblioteca(registro)
+        return []
 
+    @rx.var(cache=True)
+    def ficha_bloques(self) -> list[dict[str, str]]:
+        """Vista plana de bloques de la ficha para las vistas heredadas (RF-8)."""
         return [
             {"etiqueta": etiqueta, "valor": valor}
-            for etiqueta, valor in bloques
+            for seccion in self.ficha_secciones
+            for etiqueta, valor in seccion["bloques"]
         ]
 
     @rx.var(cache=True)
@@ -2404,11 +2526,21 @@ class EstadoConsulta(rx.State):
 
     @rx.var(cache=True)
     def ficha_titulo(self) -> str:
-        """Nombre o título del registro de la ficha para su etiqueta accesible."""
+        """Nombre o título del registro de la ficha."""
         bloques = self.ficha_bloques
         if not bloques:
             return "Detalle del registro"
         return bloques[0]["valor"]
+
+    @rx.var(cache=True)
+    def ficha_titulo_accesible(self) -> str:
+        """Título accesible de la raíz modal según el modo activo (RF-7, RF-41)."""
+        es_reactivo = self.ficha_origen == SECCION_REACTIVOS
+        if self.ficha_modo == FICHA_MODO_EDITAR:
+            return "Editar reactivo" if es_reactivo else "Editar material"
+        if self.ficha_modo == FICHA_MODO_DESCUENTO:
+            return "Descontar consumo"
+        return self.ficha_titulo
 
     @rx.var(cache=True)
     def ficha_dom_id(self) -> str:

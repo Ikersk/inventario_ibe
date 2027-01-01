@@ -1,8 +1,10 @@
-"""Formatos exactos para tabla, indicador NFPA y ficha de detalle (RF-31 a RF-36, RF-39, RF-40).
+"""Formatos exactos para tabla, indicador NFPA, ficha y paginación (RF-31 a RF-36, RF-39, RF-40; 005: RF-8, RF-10, RF-14).
 
 Funciones puras, sin `reflex`, sin base de datos, sin reloj ni estado global. Los
 números se muestran como decimal sin separador de miles, sin notación científica
 y sin ceros decimales innecesarios, sin redondear ni alterar el valor almacenado.
+Las secciones de la ficha se obtienen agrupando los bloques existentes sin
+cambiar la fuente de datos ni la lógica de consulta.
 """
 
 from __future__ import annotations
@@ -13,6 +15,42 @@ from decimal import Decimal
 SIN_DATO = "Sin dato"
 AUSENTE = "—"
 SEPARADOR_BLOQUE = " · "
+
+#: Rótulos de las secciones de la ficha (RF-8).
+TITULO_IDENTIFICACION = "Identificación"
+TITULO_STOCK_UBICACION = "Stock y ubicación"
+TITULO_SEGURIDAD_NFPA = "Seguridad NFPA 704"
+TITULO_OBSERVACIONES = "Observaciones"
+
+_ETIQUETAS_IDENTIFICACION = frozenset(
+    {"Nombre", "Fórmula", "Categoría", "Marca", "Etiqueta", "Estado físico"}
+)
+_ETIQUETAS_STOCK_UBICACION = frozenset(
+    {
+        "Zona",
+        "Ubicación",
+        "Cantidad",
+        "Unidad",
+        "Concentración",
+        "Recipiente",
+        "Número de envases",
+        "Stock mínimo",
+    }
+)
+_ETIQUETAS_SEGURIDAD_NFPA = frozenset({"NFPA 704", "Peligro específico"})
+_ETIQUETAS_OBSERVACIONES = frozenset({"Observaciones"})
+
+_CAMPOS_STOCK_REACTIVO = (
+    "zona",
+    "ubicacion",
+    "cantidad",
+    "unidad",
+    "concentracion_valor",
+    "concentracion_unidad",
+    "recipiente",
+    "nro_envases",
+    "stock_minimo",
+)
 
 
 def numero_a_texto(valor: float | int) -> str:
@@ -31,6 +69,15 @@ def _texto_limpio(valor: str | None) -> str:
     if valor is None:
         return ""
     return " ".join(str(valor).split())
+
+
+def _tiene_valor(valor: object) -> bool:
+    """Indica si un campo tiene dato presente (no `None` ni texto vacío)."""
+    if valor is None:
+        return False
+    if isinstance(valor, str):
+        return bool(valor.strip())
+    return True
 
 
 def _texto_o_ausente(valor: object) -> str:
@@ -212,3 +259,90 @@ def bloques_detalle_biblioteca(
             formatear_estado_prestamo(estado if isinstance(estado, str) else None),
         ),
     ]
+
+
+def tiene_datos_nfpa(
+    salud: object,
+    inflamabilidad: object,
+    reactividad: object,
+    especifico: object,
+) -> bool:
+    """Indica si algún campo NFPA 704 tiene dato o todos están ausentes (RF-10)."""
+    return any(
+        _tiene_valor(valor)
+        for valor in (salud, inflamabilidad, reactividad, especifico)
+    )
+
+
+def _filtrar_bloques(
+    bloques: list[tuple[str, str]],
+    etiquetas: frozenset[str],
+) -> list[tuple[str, str]]:
+    """Conserva los bloques cuya etiqueta pertenece a una sección, en su orden."""
+    return [bloque for bloque in bloques if bloque[0] in etiquetas]
+
+
+def secciones_detalle_reactivo(
+    reactivo: Mapping[str, object],
+) -> list[dict[str, object]]:
+    """Agrupa los bloques de la ficha de reactivo en secciones (RF-8).
+
+    «Identificación» se muestra siempre; las demás secciones se omiten cuando
+    el registro no tiene ningún dato presente en ellas. Los campos ausentes de
+    una sección visible conservan el valor «Sin dato».
+    """
+    bloques = bloques_detalle_reactivo(reactivo)
+    secciones: list[dict[str, object]] = [
+        {
+            "titulo": TITULO_IDENTIFICACION,
+            "bloques": _filtrar_bloques(bloques, _ETIQUETAS_IDENTIFICACION),
+        }
+    ]
+    if any(
+        _tiene_valor(reactivo.get(campo)) for campo in _CAMPOS_STOCK_REACTIVO
+    ):
+        secciones.append(
+            {
+                "titulo": TITULO_STOCK_UBICACION,
+                "bloques": _filtrar_bloques(bloques, _ETIQUETAS_STOCK_UBICACION),
+            }
+        )
+    if tiene_datos_nfpa(
+        reactivo.get("nfpa_salud"),
+        reactivo.get("nfpa_inflamabilidad"),
+        reactivo.get("nfpa_reactividad"),
+        reactivo.get("nfpa_especifico"),
+    ):
+        secciones.append(
+            {
+                "titulo": TITULO_SEGURIDAD_NFPA,
+                "bloques": _filtrar_bloques(bloques, _ETIQUETAS_SEGURIDAD_NFPA),
+            }
+        )
+    if _tiene_valor(reactivo.get("observaciones")):
+        secciones.append(
+            {
+                "titulo": TITULO_OBSERVACIONES,
+                "bloques": _filtrar_bloques(bloques, _ETIQUETAS_OBSERVACIONES),
+            }
+        )
+    return secciones
+
+
+def secciones_detalle_biblioteca(
+    libro: Mapping[str, object],
+) -> list[dict[str, object]]:
+    """Agrupa la ficha bibliográfica en su única sección «Identificación» (RF-8)."""
+    return [
+        {
+            "titulo": TITULO_IDENTIFICACION,
+            "bloques": bloques_detalle_biblioteca(libro),
+        }
+    ]
+
+
+def resumen_rango(inicio: int, fin: int, total: int) -> str:
+    """Redacción única de paginación: «Mostrando X–Y de N» o «0 resultados» (RF-14)."""
+    if total == 0:
+        return "0 resultados"
+    return f"Mostrando {inicio}–{fin} de {total}"

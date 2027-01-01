@@ -193,6 +193,30 @@ def test_matriz_rnf2_estados_vacio_error_y_nfpa_ausente(modo: str) -> None:
 
 
 @pytest.mark.parametrize("modo", ["light", "dark"])
+def test_matriz_rnf2_superficie_tarjeta_texto(modo: str) -> None:
+    tokens = tema.tokens_de(modo)
+    for primer_plano in ("texto_principal", "texto_secundario"):
+        _afirmar(
+            tokens[primer_plano],
+            tokens["superficie_tarjeta"],
+            UMBRAL_TEXTO,
+            f"{modo}: {primer_plano} sobre superficie_tarjeta",
+        )
+
+
+@pytest.mark.parametrize("modo", ["light", "dark"])
+def test_matriz_rnf2_superficie_tarjeta_componentes(modo: str) -> None:
+    tokens = tema.tokens_de(modo)
+    for color in ("acento", "borde_fuerte", "anillo_foco"):
+        _afirmar(
+            tokens[color],
+            tokens["superficie_tarjeta"],
+            UMBRAL_COMPONENTE,
+            f"{modo}: {color} frente a superficie_tarjeta",
+        )
+
+
+@pytest.mark.parametrize("modo", ["light", "dark"])
 def test_matriz_rnf4_alertas_ambar_y_rojo(modo: str) -> None:
     tokens = tema.tokens_de(modo)
     for grupo in ("ambar", "rojo"):

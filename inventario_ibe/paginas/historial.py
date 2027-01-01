@@ -10,11 +10,11 @@ from __future__ import annotations
 
 import reflex as rx
 
+from inventario_ibe.components.esqueleto import esqueleto_historial
 from inventario_ibe.components.filtros import ESTILOS_FILTROS
 from inventario_ibe.components.historial import (
     MENSAJE_ERROR_HISTORIAL,
     MENSAJE_VACIO_HISTORIAL,
-    TEXTO_CARGANDO_HISTORIAL,
     historial,
 )
 from inventario_ibe.components.layout import titulo_seccion
@@ -27,14 +27,25 @@ _TEMA_ERROR_TEXTO = "var(--tema-estado-error-texto, #7F1D1D)"
 
 
 def _barra_acciones() -> rx.Component:
-    """Barra de acciones del historial con la única acción «Exportar .xlsx» (RF-8, RF-29)."""
+    """Barra de acciones del historial con «Exportar .xlsx» secundario (RF-2, RF-3)."""
     return rx.el.div(
         rx.el.button(
+            rx.icon(
+                "download",
+                size=16,
+                stroke_width=2,
+                custom_attrs={"aria-hidden": "true"},
+                style={"flex_shrink": 0},
+            ),
             "Exportar .xlsx",
             type="button",
             class_name="filtro-boton",
             on_click=EstadoConsulta.exportar_historial,
             style={
+                "display": "inline-flex",
+                "align_items": "center",
+                "justify_content": "center",
+                "gap": "0.4rem",
                 "min_height": "2.75rem",
                 "min_width": "2.75rem",
                 "padding": "0.5rem 1rem",
@@ -81,10 +92,9 @@ def _barra_acciones() -> rx.Component:
     )
 
 
-def contenido() -> rx.Component:
-    """Contenido de la sección «Historial de Cambios»."""
-    return rx.el.div(
-        rx.el.style(ESTILOS_FILTROS),
+def _vista_historial() -> rx.Component:
+    """Título, acciones y lista real del historial."""
+    return rx.fragment(
         titulo_seccion("Historial de Cambios"),
         _barra_acciones(),
         historial(
@@ -102,7 +112,22 @@ def contenido() -> rx.Component:
             on_reintentar=EstadoConsulta.reintentar_historial,
             mensaje_vacio=MENSAJE_VACIO_HISTORIAL,
             mensaje_error=MENSAJE_ERROR_HISTORIAL,
-            texto_cargando=TEXTO_CARGANDO_HISTORIAL,
+        ),
+    )
+
+
+def contenido() -> rx.Component:
+    """Contenido de la sección «Historial de Cambios»."""
+    return rx.el.div(
+        rx.el.style(ESTILOS_FILTROS),
+        rx.cond(
+            EstadoConsulta.historial_error,
+            _vista_historial(),
+            rx.cond(
+                EstadoConsulta.historial_cargado,
+                _vista_historial(),
+                esqueleto_historial(),
+            ),
         ),
         style={
             "width": "100%",

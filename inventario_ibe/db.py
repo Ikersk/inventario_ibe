@@ -7,6 +7,7 @@ Este módulo solo gestiona la base de datos: no contiene reglas de negocio.
 from __future__ import annotations
 
 import importlib
+import os
 from pathlib import Path
 
 from sqlalchemy import Engine, create_engine, event, inspect, text
@@ -14,7 +15,9 @@ from sqlalchemy.dialects import sqlite
 from sqlalchemy.orm import Session, sessionmaker
 
 #: Base de datos por defecto: `data/inventario.db` dentro del proyecto.
-RUTA_BD_POR_DEFECTO = Path(__file__).resolve().parent.parent / "data" / "inventario.db"
+_RUTA_BD_BASE = Path(__file__).resolve().parent.parent / "data" / "inventario.db"
+_RUTA_BD_ENTORNO = os.environ.get("INVENTARIO_BD", "").strip()
+RUTA_BD_POR_DEFECTO = Path(_RUTA_BD_ENTORNO) if _RUTA_BD_ENTORNO else _RUTA_BD_BASE
 
 #: Motores compartidos por ruta, para no abrir un grupo de conexiones por llamada.
 _motores: dict[Path, Engine] = {}

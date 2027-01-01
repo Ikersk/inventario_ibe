@@ -15,15 +15,18 @@ import reflex as rx
 
 from inventario_ibe.components.alerta_stock import alerta_stock
 from inventario_ibe.components.data_table_shell import ColumnaTabla, data_table_shell
-from inventario_ibe.components.descuento import descuento
+from inventario_ibe.components.descuento import cuerpo_descuento
+from inventario_ibe.components.esqueleto import esqueleto_inventario
 from inventario_ibe.components.ficha_detalle import ficha_detalle
-from inventario_ibe.components.formulario import formulario_reactivo
+from inventario_ibe.components.formulario import (
+    cuerpo_formulario,
+    dialogo_formulario,
+)
 from inventario_ibe.components.filtros import (
     ESTILOS_FILTROS,
     barra_busqueda,
     boton_limpiar_filtros,
-    interruptor_riesgo_alto,
-    interruptor_solo_stock_bajo,
+    grupo_interruptores,
     selector_ubicacion,
 )
 from inventario_ibe.components.kpi import ESTILOS_KPI, tarjeta_kpi
@@ -31,12 +34,12 @@ from inventario_ibe.components.layout import titulo_seccion
 from inventario_ibe.components.nfpa_badge import nfpa_badge
 from inventario_ibe.estado import VALOR_TODAS_UBICACIONES, EstadoConsulta
 
-TEXTO_CARGANDO = "Cargando el inventario…"
 TEXTO_INVENTARIO_VACIO_REACTIVOS = "No hay reactivos ni muestras registrados."
 TEXTO_ERROR_REACTIVOS = "No se pudo cargar el inventario de reactivos."
 TEXTO_SIN_RESULTADOS_REACTIVOS = (
     "No hay reactivos que coincidan con los filtros seleccionados."
 )
+TEXTO_NFPA_SIN_DATOS = "NFPA 704 sin datos"
 
 # Tokens de la paleta de tema con reserva clara (RF-19, RF-21, RF-23).
 _TEMA_TEXTO_PRINCIPAL = "var(--tema-texto-principal, #111827)"
@@ -52,28 +55,38 @@ _TEMA_ESTADO_ERROR_FONDO = "var(--tema-estado-error-fondo, #FEF2F2)"
 _TEMA_ESTADO_ERROR_BORDE = "var(--tema-estado-error-borde, #B91C1C)"
 _TEMA_ESTADO_ERROR_TEXTO = "var(--tema-estado-error-texto, #7F1D1D)"
 
-#: Columnas de la tabla de Reactivos (RF-30). En móvil solo Nombre y NFPA.
+#: Columnas de la tabla de Reactivos (RF-5, RF-30). En móvil Nombre, Stock y NFPA.
 COLUMNAS_REACTIVOS = [
-    ColumnaTabla(clave="nombre", etiqueta="Nombre", prioritaria_movil=True),
-    ColumnaTabla(clave="formula", etiqueta="Fórmula", monoespaciada=True),
-    ColumnaTabla(clave="zona_ubicacion", etiqueta="Zona y ubicación"),
-    ColumnaTabla(clave="stock", etiqueta="Stock", prioritaria_movil=True),
-    ColumnaTabla(clave="nfpa", etiqueta="NFPA 704", prioritaria_movil=True),
+    ColumnaTabla(
+        clave="nombre",
+        etiqueta="Nombre",
+        prioritaria_movil=True,
+        principal=True,
+        proporcion="32%",
+        ancho_minimo="10rem",
+    ),
+    ColumnaTabla(
+        clave="formula",
+        etiqueta="Fórmula",
+        monoespaciada=True,
+        proporcion="14%",
+        ancho_minimo="6rem",
+    ),
+    ColumnaTabla(
+        clave="zona_ubicacion",
+        etiqueta="Zona y ubicación",
+        proporcion="26%",
+        ancho_minimo="10rem",
+    ),
+    ColumnaTabla(clave="stock", etiqueta="Stock", prioritaria_movil=True, tabular=True, proporcion="12%", ancho_minimo="6.5rem"),
+    ColumnaTabla(
+        clave="nfpa",
+        etiqueta="NFPA 704",
+        prioritaria_movil=True,
+        proporcion="12%",
+        ancho_minimo="11rem",
+    ),
 ]
-
-
-def _estado_cargando() -> rx.Component:
-    """Aviso discreto mientras se lee el inventario (RF-47)."""
-    return rx.el.p(
-        TEXTO_CARGANDO,
-        role="status",
-        custom_attrs={"aria-live": "polite"},
-        style={
-            "margin": "1rem 0",
-            "color": _TEMA_TEXTO_SECUNDARIO,
-            "font_size": "0.9375rem",
-        },
-    )
 
 
 def _estado_vacio(mensaje: str) -> rx.Component:
@@ -93,8 +106,57 @@ def _estado_vacio(mensaje: str) -> rx.Component:
     )
 
 
+def _icono_accion(nombre: str) -> rx.Component:
+    """Icono Lucide decorativo para los botones de la barra de acciones (RF-3)."""
+    return rx.icon(
+        nombre,
+        size=16,
+        stroke_width=2,
+        custom_attrs={"aria-hidden": "true"},
+        style={"flex_shrink": 0},
+    )
+
+
+def _boton_accion(
+    texto: str,
+    icono: str,
+    on_click: Any,
+    *,
+    primario: bool = False,
+) -> rx.Component:
+    """Botón de acción primario o secundario con icono decorativo (RF-2, RF-3)."""
+    borde = _TEMA_ACENTO if primario else _TEMA_BORDE_FUERTE
+    fondo = _TEMA_ACENTO if primario else _TEMA_SUPERFICIE
+    color = _TEMA_TEXTO_SOBRE_ACENTO if primario else _TEMA_TEXTO_PRINCIPAL
+    return rx.el.button(
+        _icono_accion(icono),
+        texto,
+        type="button",
+        class_name="filtro-boton",
+        on_click=on_click,
+        style={
+            "display": "inline-flex",
+            "align_items": "center",
+            "justify_content": "center",
+            "gap": "0.4rem",
+            "min_height": "2.75rem",
+            "min_width": "2.75rem",
+            "padding": "0.5rem 1rem",
+            "border": f"1px solid {borde}",
+            "border_radius": "8px",
+            "box_sizing": "border-box",
+            "background_color": fondo,
+            "color": color,
+            "font_family": "inherit",
+            "font_size": "0.875rem",
+            "font_weight": "600",
+            "cursor": "pointer",
+        },
+    )
+
+
 def _estado_error(mensaje: Any, on_reintentar: Any) -> rx.Component:
-    """Mensaje de error en español sin traza y botón «Reintentar» (RF-47)."""
+    """Mensaje de error en español con «Reintentar» secundario (RF-2, RF-47)."""
     if isinstance(mensaje, rx.Var):
         mensaje_visible = rx.cond(
             mensaje.is_none(), TEXTO_ERROR_REACTIVOS, mensaje
@@ -121,10 +183,10 @@ def _estado_error(mensaje: Any, on_reintentar: Any) -> rx.Component:
                 "min_height": "2.75rem",
                 "min_width": "2.75rem",
                 "padding": "0.5rem 1rem",
-                "border": f"1px solid {_TEMA_ACENTO}",
+                "border": f"1px solid {_TEMA_BORDE_FUERTE}",
                 "border_radius": "8px",
-                "background_color": _TEMA_ACENTO,
-                "color": _TEMA_TEXTO_SOBRE_ACENTO,
+                "background_color": _TEMA_SUPERFICIE,
+                "color": _TEMA_TEXTO_PRINCIPAL,
                 "font_family": "inherit",
                 "font_size": "0.875rem",
                 "font_weight": "600",
@@ -148,12 +210,28 @@ def _estado_error(mensaje: Any, on_reintentar: Any) -> rx.Component:
 
 
 def _kpi_reactivo(kpi: Any) -> rx.Component:
-    """Tarjeta KPI de Reactivos enlazada a `aplicar_tarjeta_zona` (RF-10 a RF-13)."""
-    return tarjeta_kpi(
-        kpi["etiqueta"],
-        kpi["conteo"],
-        kpi["activa"],
-        on_click=EstadoConsulta.aplicar_tarjeta_zona(kpi["zona"]),
+    """Tarjeta KPI de Reactivos con icono decorativo según su zona (RF-3, RF-10)."""
+    def _tarjeta(icono: str) -> rx.Component:
+        return tarjeta_kpi(
+            kpi["etiqueta"],
+            kpi["conteo"],
+            kpi["activa"],
+            on_click=EstadoConsulta.aplicar_tarjeta_zona(kpi["zona"]),
+            icono=icono,
+        )
+
+    return rx.cond(
+        kpi["zona"] == "Estantes",
+        _tarjeta("package"),
+        rx.cond(
+            kpi["zona"] == "Nevera",
+            _tarjeta("snowflake"),
+            rx.cond(
+                kpi["zona"] == "Mesón 3 central",
+                _tarjeta("table"),
+                _tarjeta("flask-conical"),
+            ),
+        ),
     )
 
 
@@ -175,67 +253,23 @@ def _fila_kpis() -> rx.Component:
 
 
 def _barra_acciones() -> rx.Component:
-    """Barra de acciones de Reactivos con «+ Nuevo» y «Exportar .xlsx» (RF-9, RF-27)."""
+    """Barra de acciones de Reactivos con primario único «Nuevo» con icono (RF-2, RF-3)."""
     return rx.el.div(
-        rx.el.button(
-            "+ Nuevo",
-            type="button",
-            class_name="filtro-boton",
-            on_click=EstadoConsulta.abrir_formulario_nuevo("reactivos"),
-            style={
-                "min_height": "2.75rem",
-                "min_width": "2.75rem",
-                "padding": "0.5rem 1rem",
-                "border": f"1px solid {_TEMA_ACENTO}",
-                "border_radius": "8px",
-                "box_sizing": "border-box",
-                "background_color": _TEMA_ACENTO,
-                "color": _TEMA_TEXTO_SOBRE_ACENTO,
-                "font_family": "inherit",
-                "font_size": "0.875rem",
-                "font_weight": "600",
-                "cursor": "pointer",
-            },
+        _boton_accion(
+            "Nuevo",
+            "plus",
+            EstadoConsulta.abrir_formulario_nuevo("reactivos"),
+            primario=True,
         ),
-        rx.el.button(
+        _boton_accion(
             "Importar .xlsx",
-            type="button",
-            class_name="filtro-boton",
-            on_click=EstadoConsulta.abrir_importacion,
-            style={
-                "min_height": "2.75rem",
-                "min_width": "2.75rem",
-                "padding": "0.5rem 1rem",
-                "border": f"1px solid {_TEMA_BORDE_FUERTE}",
-                "border_radius": "8px",
-                "box_sizing": "border-box",
-                "background_color": _TEMA_SUPERFICIE,
-                "color": _TEMA_TEXTO_PRINCIPAL,
-                "font_family": "inherit",
-                "font_size": "0.875rem",
-                "font_weight": "600",
-                "cursor": "pointer",
-            },
+            "upload",
+            EstadoConsulta.abrir_importacion,
         ),
-        rx.el.button(
+        _boton_accion(
             "Exportar .xlsx",
-            type="button",
-            class_name="filtro-boton",
-            on_click=EstadoConsulta.exportar_reactivos,
-            style={
-                "min_height": "2.75rem",
-                "min_width": "2.75rem",
-                "padding": "0.5rem 1rem",
-                "border": f"1px solid {_TEMA_BORDE_FUERTE}",
-                "border_radius": "8px",
-                "box_sizing": "border-box",
-                "background_color": _TEMA_SUPERFICIE,
-                "color": _TEMA_TEXTO_PRINCIPAL,
-                "font_family": "inherit",
-                "font_size": "0.875rem",
-                "font_weight": "600",
-                "cursor": "pointer",
-            },
+            "download",
+            EstadoConsulta.exportar_reactivos,
         ),
         rx.cond(
             EstadoConsulta.exportacion_error,
@@ -289,17 +323,15 @@ def _panel_filtros() -> rx.Component:
                 placeholder="Todas las ubicaciones",
                 id_select="filtro-ubicacion-reactivos",
             ),
-            interruptor_riesgo_alto(
+            grupo_interruptores(
                 EstadoConsulta.r_riesgo_alto,
                 EstadoConsulta.establecer_riesgo_alto_reactivos,
-                etiqueta="Riesgo alto NFPA 704",
-                id_switch="filtro-riesgo-alto-reactivos",
-            ),
-            interruptor_solo_stock_bajo(
                 EstadoConsulta.r_solo_stock_bajo,
                 EstadoConsulta.establecer_solo_stock_bajo_reactivos,
-                etiqueta="Solo stock bajo",
-                id_switch="filtro-solo-stock-bajo-reactivos",
+                etiqueta_riesgo="Riesgo alto NFPA 704",
+                etiqueta_stock="Solo stock bajo",
+                id_riesgo="filtro-riesgo-alto-reactivos",
+                id_stock="filtro-solo-stock-bajo-reactivos",
             ),
             style={
                 "display": "grid",
@@ -331,22 +363,41 @@ def _abrir_ficha_reactivo(id_fila: Any) -> Any:
 
 
 def _render_celda_reactivo(columna: ColumnaTabla, fila: Any) -> Any:
-    """Renderiza celdas de Reactivos: Nombre+etiqueta y NFPA (RF-30, RF-35)."""
+    """Renderiza celdas de Reactivos: Nombre+etiqueta, Stock y NFPA (RF-5, RF-10)."""
     clave = columna.clave
     if clave == "nfpa":
-        return nfpa_badge(
-            fila["nfpa_salud"],
-            fila["nfpa_inflamabilidad"],
-            fila["nfpa_reactividad"],
-            fila["nfpa_especifico"],
+        return rx.cond(
+            fila["nfpa_presente"],
+            nfpa_badge(
+                fila["nfpa_salud"],
+                fila["nfpa_inflamabilidad"],
+                fila["nfpa_reactividad"],
+                fila["nfpa_especifico"],
+            ),
+            rx.el.span(
+                "—",
+                role="img",
+                custom_attrs={"aria-label": TEXTO_NFPA_SIN_DATOS},
+                style={
+                    "color": _TEMA_TEXTO_SECUNDARIO,
+                    "font_size": "0.875rem",
+                    "line_height": "1",
+                },
+            ),
         )
     if clave == "stock":
         return rx.el.div(
             rx.el.span(
                 fila["stock"],
+                custom_attrs={"title": fila["stock"]},
                 style={
+                    "display": "block",
+                    "max_width": "100%",
                     "min_width": "0",
-                    "overflow_wrap": "anywhere",
+                    "white_space": "nowrap",
+                    "overflow": "hidden",
+                    "text_overflow": "ellipsis",
+                    "font_variant_numeric": "tabular-nums",
                 },
             ),
             alerta_stock(fila["estado_alerta"]),
@@ -356,16 +407,22 @@ def _render_celda_reactivo(columna: ColumnaTabla, fila: Any) -> Any:
                 "align_items": "flex-start",
                 "gap": "0.2rem",
                 "min_width": "0",
-                "overflow_wrap": "anywhere",
+                "max_width": "100%",
+                "overflow": "hidden",
             },
         )
     if clave == "nombre":
         return rx.el.div(
             rx.el.span(
                 fila["nombre_visible"],
+                custom_attrs={"title": fila["nombre_visible"]},
                 style={
+                    "display": "block",
+                    "max_width": "100%",
                     "min_width": "0",
-                    "overflow_wrap": "anywhere",
+                    "white_space": "nowrap",
+                    "overflow": "hidden",
+                    "text_overflow": "ellipsis",
                     "font_weight": "600",
                 },
             ),
@@ -374,12 +431,17 @@ def _render_celda_reactivo(columna: ColumnaTabla, fila: Any) -> Any:
                 rx.fragment(),
                 rx.el.span(
                     fila["etiqueta"],
+                    custom_attrs={"title": fila["etiqueta"]},
                     style={
+                        "display": "block",
                         "font_size": "0.75rem",
                         "font_weight": "500",
                         "color": _TEMA_TEXTO_SECUNDARIO,
+                        "max_width": "100%",
                         "min_width": "0",
-                        "overflow_wrap": "anywhere",
+                        "white_space": "nowrap",
+                        "overflow": "hidden",
+                        "text_overflow": "ellipsis",
                     },
                 ),
             ),
@@ -387,8 +449,10 @@ def _render_celda_reactivo(columna: ColumnaTabla, fila: Any) -> Any:
                 "display": "flex",
                 "flex_direction": "column",
                 "gap": "0.1rem",
+                "width": "100%",
                 "min_width": "0",
-                "overflow_wrap": "anywhere",
+                "max_width": "100%",
+                "overflow": "hidden",
             },
         )
     return fila[clave]
@@ -416,24 +480,30 @@ def _tabla_reactivos() -> rx.Component:
 
 
 def _ficha_reactivo() -> rx.Component:
-    """Ficha modal accesible de un reactivo (RF-38 a RF-42)."""
+    """Ficha modal única con detalle, edición y descuento dentro de la misma raíz (RF-7)."""
     return ficha_detalle(
         rx.cond(
             EstadoConsulta.eliminacion_abierto,
             False,
             EstadoConsulta.ficha_abierta,
         ),
-        EstadoConsulta.ficha_bloques,
+        EstadoConsulta.ficha_modo,
+        EstadoConsulta.ficha_secciones,
         titulo=rx.cond(
-            EstadoConsulta.ficha_origen == "biblioteca",
-            "Detalle del material bibliográfico",
-            "Detalle del reactivo",
+            EstadoConsulta.ficha_modo == "detalle",
+            rx.cond(
+                EstadoConsulta.ficha_origen == "biblioteca",
+                "Detalle del material",
+                "Detalle del reactivo",
+            ),
+            EstadoConsulta.ficha_titulo_accesible,
         ),
-        etiqueta_accesible=EstadoConsulta.ficha_titulo,
-        descripcion="Datos completos del reactivo seleccionado.",
-        on_open_change=EstadoConsulta.cerrar_ficha,
+        etiqueta_accesible=EstadoConsulta.ficha_titulo_accesible,
+        on_open_change=EstadoConsulta.cancelar_accion,
         id_foco=EstadoConsulta.ficha_dom_id,
         alerta=EstadoConsulta.ficha_alerta,
+        contenido_editar=cuerpo_formulario("reactivos", on_cancelar=EstadoConsulta.cancelar_accion),
+        contenido_descontar=cuerpo_descuento(),
         on_descontar=EstadoConsulta.abrir_descuento_ficha,
         on_editar=EstadoConsulta.abrir_formulario_editar_ficha,
         on_eliminar=EstadoConsulta.pedir_eliminacion_ficha,
@@ -445,35 +515,36 @@ def contenido() -> rx.Component:
     return rx.el.div(
         rx.el.style(ESTILOS_KPI),
         rx.el.style(ESTILOS_FILTROS),
-        titulo_seccion("Reactivos y Muestras"),
-        _barra_acciones(),
-        _fila_kpis(),
         rx.cond(
-            EstadoConsulta.hay_error_reactivos,
-            _estado_error(
-                EstadoConsulta.reactivos_error,
-                EstadoConsulta.reintentar_reactivos,
-            ),
-            rx.cond(
-                EstadoConsulta.reactivos_en_carga,
-                _estado_cargando(),
+            EstadoConsulta.reactivos_en_carga,
+            esqueleto_inventario(),
+            rx.fragment(
+                titulo_seccion("Reactivos y Muestras"),
+                _barra_acciones(),
+                _fila_kpis(),
                 rx.cond(
-                    EstadoConsulta.total_reactivos == 0,
-                    _estado_vacio(TEXTO_INVENTARIO_VACIO_REACTIVOS),
-                    rx.el.div(
-                        _panel_filtros(),
-                        _tabla_reactivos(),
-                        style={
-                            "width": "100%",
-                            "min_width": "0",
-                        },
+                    EstadoConsulta.hay_error_reactivos,
+                    _estado_error(
+                        EstadoConsulta.reactivos_error,
+                        EstadoConsulta.reintentar_reactivos,
+                    ),
+                    rx.cond(
+                        EstadoConsulta.total_reactivos == 0,
+                        _estado_vacio(TEXTO_INVENTARIO_VACIO_REACTIVOS),
+                        rx.el.div(
+                            _panel_filtros(),
+                            _tabla_reactivos(),
+                            style={
+                                "width": "100%",
+                                "min_width": "0",
+                            },
+                        ),
                     ),
                 ),
             ),
         ),
         _ficha_reactivo(),
-        formulario_reactivo(),
-        descuento(),
+        dialogo_formulario("reactivos"),
         style={
             "width": "100%",
             "max_width": "100%",

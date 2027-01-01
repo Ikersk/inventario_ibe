@@ -17,3 +17,6 @@ wheels/
 reflex.lock/
 .pytest_cache/
 data/*.db*
+
+# Base de datos de desarrollo aislada
+data/.dev/
